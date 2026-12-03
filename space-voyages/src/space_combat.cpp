@@ -55,6 +55,7 @@ void SpaceCombat::set_world(const std::vector<Asteroid>& asteroids,const Destina
         throw std::invalid_argument("invalid combat planet volume");
     auto index=std::make_unique<AsteroidSpatialIndex>(asteroids);
     alive_.resize(asteroids.size());hp_.resize(asteroids.size());destroyed_seconds_.resize(asteroids.size());scratch_.reserve(asteroids.size());hits_.reserve(asteroids.size());
+    hit_flashes_.resize(asteroids.size());
     index_=std::move(index);planets_=planets;planet_count_=count;reset_profile(ship_profile_);
 }
 void SpaceCombat::clear_projectiles()noexcept {
@@ -68,6 +69,11 @@ void SpaceCombat::reset(int native_ship_class)noexcept {
     reset_profile(identity?ship_profile(*identity):nullptr);
 }
 void SpaceCombat::reset(ShipIdentity identity)noexcept {reset_profile(ship_profile(identity));}
+void SpaceCombat::select_ship(ShipIdentity identity)noexcept {
+    ship_profile_=ship_profile(identity);
+    next_muzzle_=0;
+    state_.armed=active_weapon()!=nullptr;
+}
 const ShipWeaponDefinition* SpaceCombat::active_weapon()const noexcept {
     if(!ship_profile_||!ship_profile_->weapons_allowed)return nullptr;
     const auto& weapon=assets_.ships[ship_profile_->slot];
@@ -80,6 +86,7 @@ void SpaceCombat::reset_profile(const ShipProfile* profile)noexcept {
     state_.armed=active_weapon()!=nullptr;
     std::fill(alive_.begin(),alive_.end(),std::uint8_t(1));
     std::fill(destroyed_seconds_.begin(),destroyed_seconds_.end(),-1.);
+    std::fill(hit_flashes_.begin(),hit_flashes_.end(),AsteroidHitFlash{});
     if(index_)for(std::size_t i=0;i<hp_.size();++i)hp_[i]=index_->asteroids()[i].radius<=4.5f?3:6;
     ++revision_;
 }
@@ -128,6 +135,7 @@ void SpaceCombat::step(const FlightState& ship,bool firing,double scene_seconds)
             const double impact_seconds=projectile.birth_seconds+projectile.lifetime;
             if(planet)emit(SpaceCombatEventKind::PlanetImpact,projectile.position,normal,no_asteroid,projectile.id,impact_seconds);
             else {
+                hit_flashes_[asteroid].record(impact_seconds);
                 auto& hp=hp_[asteroid];if(hp>0)--hp;
                 if(!hp){alive_[asteroid]=0;destroyed_seconds_[asteroid]=impact_seconds;++revision_;++state_.destroyed;
                     emit(SpaceCombatEventKind::Destroyed,projectile.position,normal,asteroid,projectile.id,impact_seconds);}

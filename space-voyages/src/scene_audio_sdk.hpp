@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include <openrac/openrac_mod.h>
+#include "client_api.hpp"
 #include "scene_audio.hpp"
 namespace spacevoyages {
 // The only translation layer between audio presentation and the host ABI.
 // This object and its lease owner outlive every backend callback.
 struct SceneAudioSdk {
- const openrac_api* api{};openrac_mod* mod{};
+ const ClientApi* api{};openrac_mod* mod{};
  static openrac_transient_audio_params parameters(const SceneAudioParams& p){
   openrac_transient_audio_params out{};out.size=sizeof out;
   out.flags=(p.loop?OPENRAC_TRANSIENT_AUDIO_LOOP:0u)|(p.paused?OPENRAC_TRANSIENT_AUDIO_PAUSED:0u);

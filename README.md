@@ -9,17 +9,22 @@ Skill Points: RetroAchievements brings the achievement set into the native
 Skill Points menu. Cinematic Journeys prevents accidental cutscene skipping. Clank Unleashed adds
 optional independent Clank control and an electrical distance reserve on PAL.
 
-## Space Voyages 0.8.0 (separate bridge required)
+## Space Voyages 0.9.0 preview (separate bridge required)
 
-[Space Voyages](space-voyages/README.md) adds free interplanetary ship flight,
-asteroid fields, collisions, engine flames and armed-ship lasers. The public
-[0.8.0 release](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.8.0)
-contains the unchanged PAL flight baseline, corresponding source, receipts and
-checksums. **It requires a separately built SDK 1.14-02 OpenRAC bridge and scene
-resources generated from your own disc; official OpenRAC 0.10.0 alone is not
-compatible.** Bridge source is included, game binaries/art/audio are not.
-See its README for controls, setup, API and the limits of native validation.
-This release does not include later atmospheric-flight experiments.
+[Space Voyages](space-voyages/README.md) adds free interplanetary flight,
+asteroids, ship weapons and native Gemlik audio. The [Windows preview](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.1)
+bundles a local resource preparer: game models, textures and audio are derived
+read-only from your own disc and stay on your PC. No game assets or modified
+client are distributed.
+
+**A matching private scene/audio bridge client is still required.** The mod
+uses public SDK1.42 services when available and retains public1.20 fallbacks;
+SDK1.42 alone cannot host the flight scene. PAL is the native gameplay target.
+See the [mini guide IT/EN](space-voyages/docs/QUICKSTART.md),
+[ship-provider API and C99 example](space-voyages/docs/SHIP_PROVIDERS.md), and
+[exact client source/build pin](space-voyages/docs/OFFICIAL_SDK.md).
+The [old0.8.0 release](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.8.0)
+remains available. Atmospheric-flight and resident-station experiments are absent.
 
 ## Recupero componenti / Robot Salvage (development source)
 

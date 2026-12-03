@@ -1,67 +1,92 @@
-# Space Voyages 0.8.0
+# Space Voyages
 
-Free interplanetary flight for Ratchet & Clank 1 / OpenRAC, by noire342.
-This is the established space-flight baseline, published separately from later
-planet-atmosphere experiments. It preserves the native Gemlik flight controls.
+**0.9.0-preview.1** — free space flight for Ratchet & Clank (2002) on OpenRAC,
+by noire342. Fly between the game's 18 destinations with Gemlik's controls,
+original takeoff/landing, asteroid fields, ship weapons and Gemlik audio.
+Campaign coordinates still determine where you can land; mandatory story
+trips retain native travel.
 
-After the original ship boarding and departure, fly between 18 destinations.
-The mod adds radar, 176 asteroids in eight fields, ship collision damage,
-engine flames, original Gemlik audio, and lasers on the orange and purple ships.
-Available destinations retain campaign unlock rules. Triangle starts the
-approach and original loading/landing sequence. Green and Original are unarmed.
+**A client with the separate Space Voyages scene/audio bridge is required.**
+Official SDK 1.42 does not supply that transport. Installing this mod on an
+unmodified official client does not enable free flight. The reproducible
+client patch targets [one exact revision](docs/OFFICIAL_SDK.md).
 
-## Requirements and installation
+## Install
 
-- Windows x64; PAL Europe v2.00 / SCES_509.16 is the tested reference.
-- A separately built OpenRAC 0.10.0 **SDK 1.14-02 bridge**. Official 0.10.0 alone
-  cannot run the mod; [bridge source and exact base](engine/README.md) are included.
-- Locally generated scene resources from your own disc. No ISO, extracted art,
-  PCM audio, game executable, saves or memory cards are supplied.
+Import your own supported disc into a separate compatible OpenRAC profile.
+Install the complete Windows x64 ZIP through **Mods → Add a mod** and enable
+the game's Mods switch. Keep the entire package; copying only the DLL omits
+the first-run extractor.
 
-Build the isolated client first. Generate a full-galaxy resource pack using
-[ASSETS.md](docs/ASSETS.md), [ASTEROIDS.md](docs/ASTEROIDS.md),
-[SPACE_COMBAT.md](docs/SPACE_COMBAT.md) and [AUDIO.md](docs/AUDIO.md).
-The ordinary ships do not require the optional Veldin Garage/Original provider.
-The tested local asset pack was `pal-flightfx-07-final`; copyrighted resources
-and its Original cockpit capture remain private, so that optional integration
-is not an immediately reproducible public download.
+Leave **Scene assets folder / Cartella risorse** empty. The bundled extractor
+reads your local game data without rewriting the source ISO/native exports,
+then caches the generated models, textures and audio in the profile's per-mod
+data folder. First launch may take several minutes; later launches reuse the
+completed regional cache. No Python or separate editor install is needed for
+the packaged Windows extractor.
 
-Add [noire342/openrac-mods](https://github.com/noire342/openrac-mods) in the
-launcher's Mods page, or import `space-voyages-0.8.0-windows-x86_64.zip`.
-Set **Locally prepared scene assets** (`assets_directory`) to your pack,
-enable the mod and board a ship normally. A missing bridge or invalid pack
-produces a clear load failure. Keep your habitual client and saves separate.
+The archive contains mod/extractor code and runtime notices, with no client,
+disc image, extracted game artwork/audio, memory card or RAM capture. Generated
+game resources stay on your PC. Follow the [mini guide IT/EN](docs/QUICKSTART.md)
+for installation layout, controls and startup errors.
 
-## Controls
+## Disc scope
 
-- Left stick / D-pad: original Gemlik steering; pull back to climb by default.
-- Cross: boost.
-- Square or L1: lasers on the orange and purple ships.
-- Triangle: enter the nearby unlocked destination.
-- Start: pause/resume.
+| Profile | Identity | Scope |
+| --- | --- | --- |
+| `rac1/pal` | PAL v2.00, `SCES_509.16` / SCES-50916 | Native gameplay reference; enabled by the preview manifest |
+| `rac1/ntsc` | NTSC-U v1.00, `SCUS_971.99` / SCUS-97199 | Explicit extraction/native binding profile; host checks do not certify native gameplay |
 
-`direct_vertical` optionally makes up climb. Asteroids, contacts, damage,
-engine flames and weapons have separate settings. Input mappings come from
-OpenRAC. Gameplay and mixer volumes use its normal settings.
+This preview enables PAL. NTSC-U extraction does not make an NTSC profile
+playable with the PAL release. PAL v1, Japanese revisions and other programs
+need their own integration and native tests. Windows x64 is the automatic
+preparation target; Linux source builds do not imply a tested Linux runtime.
 
-## Build, API and validation
+## Controls and ships
+
+- Left stick/D-pad: steer; pull back to climb. Cross: boost.
+- Square/L1: laser on Qwark's Shuttle or Blarg Fighter; Courier stays unarmed.
+- Triangle: land when the unlocked-destination prompt appears.
+- Select: original galaxy map; choose a destination to set/clear a waypoint.
+- Start: ship/pause menu; Up/Down + Cross selects, Triangle/Start resumes.
+
+Asteroids, contacts, damage, flames, weapons and direct pitch have separate
+settings. Scene-local respawn grants no campaign rewards. Original game
+Music/Effects controls and OpenRAC master volume apply. Italian/English text
+uses public game-language/device-label services when available, with native
+fallbacks. Canonical ship preference follows the normal per-save lifecycle.
+
+The first-run cache prepares the three canonical ships. Garage/Original needs
+its own compatible provider and validated resources; the extractor supplies
+no live cockpit capture. Garage ownership/progress stays with that provider.
+
+## Add ships or observe travel
+
+The [new ship-provider API](docs/SHIP_PROVIDERS.md) supports selectable authored
+meshes/textures, localized names, engine hardpoints, gates and selection events.
+Try the [buildable C99 scout provider](examples/ship-provider). Each visual uses
+an owned canonical base for physics, weapons and native landing; custom landed
+actors and arbitrary native cutscene skeletons are outside this interface.
+
+The existing [travel C API v1](docs/API.md) remains unchanged. SDK 1.42 exposes
+both tables through mod services; exported query fallbacks remain available.
+The mod targets public API 1.20 and guards optional newer calls. See
+[SDK42.md](docs/SDK42.md) and [OFFICIAL_SDK.md](docs/OFFICIAL_SDK.md).
+
+## Build
+
+From this directory with the official SDK CMake package:
 
 ```powershell
-$spaceSdk = (Resolve-Path ./support/sdk-1.14/cmake).Path
-cmake -S . -B build -A x64 -DOpenRACMod_DIR="$spaceSdk"
-cmake --build build --config Release --parallel 2
-ctest --test-dir build -C Release --output-on-failure
+cmake -S . -B build/space-voyages -A x64 -DOpenRACMod_DIR="<OpenRAC>/sdk/cmake"
+cmake --build build/space-voyages --config Release
+ctest --test-dir build/space-voyages -C Release --output-on-failure
 ```
 
-Output: `build/package/space_voyages`. The SDK is frozen source with its MIT
-notice. The mod is GPL-3.0-or-later; explicitly licensed API headers keep their
-own notices. See [API](docs/API.md), [custom destinations](docs/CUSTOM_DESTINATIONS.md),
-[release evidence and limits](validation/RELEASE.md), and the retained upstream
-OpenRAC/rac1-decomp credits. The original game content is not relicensed.
+CMake writes `build/space-voyages/package/space_voyages`; the complete archive
+needs a separate [extractor packaging step](docs/OFFICIAL_SDK.md).
+Build/host checks are separate from native gameplay, GPU output, physical audio
+and frame pacing. [Validation](docs/VALIDATION.md) and
+[receipts](docs/validation) apply to their named builds and scenarios.
 
-The release DLL is the unchanged user-tested `a891d74d...` baseline. Its
-corresponding production sources match every hash in the original 40-suite
-source/build receipt. CPU/CI tests and prior scoped native observations are
-reported separately. Full campaigns, current NTSC integration, arbitrary mod
-combinations and a cold Home -> space -> campaign -> Home Garage loop remain
-unverified. Optional Garage APIs are included as consumers, not as Garage content.
+Source: GPL-3.0-or-later. Public API headers and the scout example carry MIT notices.

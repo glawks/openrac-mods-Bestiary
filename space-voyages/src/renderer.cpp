@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "renderer.hpp"
+#include "control_text.hpp"
 #include "render_math.hpp"
 #include "flight_presentation.hpp"
 #include "health_meter.hpp"
@@ -93,10 +94,10 @@ void main(){
   health_palette_=texture(health.palette_rgba.data(),256,1);
  }
  std::unordered_map<std::string,unsigned> texture_cache;
- for(const auto& src:assets_.meshes){
+ const auto upload=[&](const MeshAsset& src){
   // The instanced pass owns these shared meshes and textures. Do not upload
   // a second non-instanced copy or warm it through the ordinary scene pass.
-  if(src.id.find("asteroid_")==0||src.id==assets_.projectile_effects.bolt_asset_id)continue;
+  if(src.id.find("asteroid_")==0||src.id==assets_.projectile_effects.bolt_asset_id)return;
   GpuMesh dst;dst.id=src.id;dst.count=int(src.indices.size());dst.alpha=src.alpha;dst.alpha_cutoff=src.alpha_cutoff;dst.atlas=src.atlas;dst.sphere_uv=src.sphere_uv;dst.metal_overlay=src.metal_overlay;dst.wrap_s=src.wrap_s;dst.wrap_t=src.wrap_t;
   Vec3 lo{1e10f,1e10f,1e10f},hi{-1e10f,-1e10f,-1e10f};for(const auto& v:src.vertices){lo.x=std::min(lo.x,v.position[0]);lo.y=std::min(lo.y,v.position[1]);lo.z=std::min(lo.z,v.position[2]);hi.x=std::max(hi.x,v.position[0]);hi.y=std::max(hi.y,v.position[1]);hi.z=std::max(hi.z,v.position[2]);}dst.center=(lo+hi)*.5f;
   gl_.GenVertexArrays(1,&dst.vao);gl_.BindVertexArray(dst.vao);gl_.GenBuffers(1,&dst.vbo);gl_.BindBuffer(0x8892,dst.vbo);gl_.BufferData(0x8892,std::ptrdiff_t(src.vertices.size()*sizeof(Vertex)),src.vertices.data(),0x88e4);attributes();gl_.GenBuffers(1,&dst.ebo);gl_.BindBuffer(0x8893,dst.ebo);gl_.BufferData(0x8893,std::ptrdiff_t(src.indices.size()*4),src.indices.data(),0x88e4);
@@ -106,7 +107,9 @@ void main(){
   else{dst.texture=texture(src.rgba.data(),src.width,src.height);gl_.TexParameteri(0xde1,0x2802,int(sampler_s));gl_.TexParameteri(0xde1,0x2803,int(sampler_t));texture_cache.emplace(key,dst.texture);mesh_textures_.push_back(dst.texture);}
   const auto part=src.id.find("_part");auto& batch=groups_[src.id.substr(0,part)];
   (src.metal_overlay?batch.overlays:src.alpha==AlphaMode::Blend?batch.blend:batch.opaque).push_back(meshes_.size());meshes_.push_back(dst);
- }
+ };
+ for(const auto& src:assets_.meshes)upload(src);
+ if(registry_)for(const auto& entry:registry_->entries())if(entry.token)for(const auto& mesh:entry.meshes)upload(mesh);
  // Large static GL uploads are made GPU-resident lazily by the Vulkan facade's
  // first draw. Touch every mesh during the black entry instead of paying
  // that allocation/upload when an unseen destination first enters view.
@@ -123,8 +126,10 @@ void main(){
  // mitigates first-use stalls, not periodic pacing or controller motion.
  gl_.DepthMask(1);gl_.BindVertexArray(0);
  if(asteroids)asteroids_.initialize(loader,assets_,*asteroids);
- if(engine_flames)ship_effects_.initialize(loader,assets_.ship_effects);
- else{auto effects=assets_.ship_effects;effects.flame={};effects.ships={};ship_effects_.initialize(loader,effects);}
+ auto effects=assets_.ship_effects;
+ if(registry_)for(const auto& entry:registry_->entries())if(entry.token)effects.ships[registry_->effect_slot(entry.token)]=entry.mounts;
+ if(!engine_flames){effects.flame={};effects.ships={};}
+ ship_effects_.initialize(loader,effects);
  const MeshAsset* fragment=nullptr;for(const auto& mesh:assets_.meshes)if(mesh.id==assets_.projectile_effects.fragment_asset_id)fragment=&mesh;
  for(const auto& mesh:assets_.meshes)if(mesh.id==assets_.projectile_effects.bolt_asset_id){projectiles_.initialize(loader,mesh,assets_.projectile_effects,fragment);break;}
 }
@@ -148,8 +153,8 @@ void SceneRenderer::group(const std::string& id,const Matrix& vp,const Matrix& t
 }
 void SceneRenderer::triangles(const std::vector<Vertex>& vertices,unsigned texture,const std::array<float,4>& color){++stats_.draws;stats_.triangles+=unsigned(vertices.size()/3);const auto projection=orthographic(ui_width_);gl_.UniformMatrix4fv(mvp_,1,0,projection.data());gl_.UniformMatrix4fv(model_,1,0,identity.data());gl_.Uniform4fv(tint_,1,color.data());gl_.Uniform1f(ambient_,1);gl_.Uniform1i(alpha_mode_,2);gl_.Uniform1f(alpha_cutoff_,.015f);gl_.Uniform1i(atlas_mode_,0);gl_.Uniform1i(sphere_uv_,0);gl_.Enable(0xbe2);gl_.BindTexture(0xde1,texture?texture:white_);gl_.BindVertexArray(ui_vao_);gl_.BindBuffer(0x8892,ui_vbo_);gl_.BufferData(0x8892,std::ptrdiff_t(vertices.size()*sizeof(Vertex)),vertices.data(),0x88e0);gl_.DrawArrays(4,0,int(vertices.size()));}
 void SceneRenderer::quad(float x,float y,float w,float h,const std::array<float,4>& c,unsigned tex,float u,float v,float uw,float vh){triangles({vertex({x,y,0},u,v),vertex({x+w,y,0},u+uw,v),vertex({x+w,y+h,0},u+uw,v+vh),vertex({x,y,0},u,v),vertex({x+w,y+h,0},u+uw,v+vh),vertex({x,y+h,0},u,v+vh)},tex,c);}
-float SceneRenderer::text_width(const std::string& s,float pixels)const{float width=0;for(unsigned char c:s)if(c<128)width+=assets_.glyphs[c].advance*pixels/16;return width;}
-void SceneRenderer::text(float x,float y,const std::string& s,float pixels,const std::array<float,4>& color){for(unsigned char c:s){if(c>=128)continue;const auto& g=assets_.glyphs[c];const float glyph_width=(c>=0x10&&c<=0x1f)?24.f:16.f;if(c!=' ')quad(x,y+g.top*pixels/16,glyph_width*pixels/16,pixels,{0,0,0,color[3]*.8f},font_,g.u/float(assets_.font_width),g.v/float(assets_.font_height),glyph_width/assets_.font_width,16.f/assets_.font_height);if(c!=' ')quad(x-1,y-1+g.top*pixels/16,glyph_width*pixels/16,pixels,color,font_,g.u/float(assets_.font_width),g.v/float(assets_.font_height),glyph_width/assets_.font_width,16.f/assets_.font_height);x+=g.advance*pixels/16;}}
+float SceneRenderer::text_width(std::string_view s,float pixels)const{float width=0;control_text(s,controls_,[&](unsigned char c){if(c<128)width+=assets_.glyphs[c].advance*pixels/16;});return width;}
+void SceneRenderer::text(float x,float y,std::string_view s,float pixels,const std::array<float,4>& color){control_text(s,controls_,[&](unsigned char c){if(c>=128)return;const auto& g=assets_.glyphs[c];const float glyph_width=(c>=0x10&&c<=0x1f)?24.f:16.f;if(c!=' ')quad(x,y+g.top*pixels/16,glyph_width*pixels/16,pixels,{0,0,0,color[3]*.8f},font_,g.u/float(assets_.font_width),g.v/float(assets_.font_height),glyph_width/assets_.font_width,16.f/assets_.font_height);if(c!=' ')quad(x-1,y-1+g.top*pixels/16,glyph_width*pixels/16,pixels,color,font_,g.u/float(assets_.font_width),g.v/float(assets_.font_height),glyph_width/assets_.font_width,16.f/assets_.font_height);x+=g.advance*pixels/16;});}
 void SceneRenderer::circle(float x,float y,float radius,const std::array<float,4>& color,bool fill){std::vector<Vertex> vertices;for(int i=0;i<64;++i){float a=i*2*pi/64,b=(i+1)*2*pi/64;Vec3 p{x+std::cos(a)*radius,y+std::sin(a)*radius,0},q{x+std::cos(b)*radius,y+std::sin(b)*radius,0};if(fill){vertices.push_back(vertex({x,y,0}));vertices.push_back(vertex(p));vertices.push_back(vertex(q));}else{Vec3 p2{x+std::cos(a)*(radius-1),y+std::sin(a)*(radius-1),0},q2{x+std::cos(b)*(radius-1),y+std::sin(b)*(radius-1),0};for(auto point:{p,q,q2,p,q2,p2})vertices.push_back(vertex(point));}}triangles(vertices,0,color);}
 void SceneRenderer::draw(const VoyageController& voyage,const FlightState& f,int width,int height,int ship,bool paused,float entry_progress,float approach_progress,float scene_seconds,const ShipDamageState* damage){
  const auto selected=ship_identity_from_native_class(ship);
@@ -165,11 +170,81 @@ bool SceneRenderer::supports_ship(ShipIdentity selected)const noexcept {
      (mesh.id.compare(0,length,profile->asset_id)==0&&mesh.id.compare(length,5,"_part")==0))return true;
  return false;
 }
-void SceneRenderer::draw(const VoyageController& voyage,const FlightState& f,int width,int height,ShipIdentity ship,bool paused,float entry_progress,float approach_progress,float scene_seconds,const ShipDamageState* damage){
+void SceneRenderer::draw_waypoint(const Destination& target,const render_math::Matrix& vp) {
+ constexpr std::array<float,4> gold{1.f,.86f,.44f,.94f};
+ const auto location=place_waypoint(vp,target.position,ui_width_);
+ const float x=location.x,y=location.y;
+ if(location.edge){
+  const Vec3 forward{std::cos(location.angle),std::sin(location.angle),0},side{-forward.y,forward.x,0};
+  const Vec3 base{x,y,0};
+  triangles({vertex(base+forward*8.f),vertex(base-forward*6.f+side*5.f),
+      vertex(base-forward*3.f),vertex(base+forward*8.f),
+      vertex(base-forward*3.f),vertex(base-forward*6.f-side*5.f)},0,gold);
+ }else{
+  circle(x,y,9,gold,false);
+  circle(x,y,2,gold,true);
+ }
+ std::string label(language_==HudLanguage::Italian?"Rotta - ":"Waypoint - ");
+ label+=hud_destination_name(target,language_);
+ text((ui_width_-text_width(label,13))/2,23,label,13,gold);
+}
+
+void SceneRenderer::draw_pause(ShipIdentity active,const ShipPauseMenu* menu){
+ const auto hud=hud_text(language_);
+ quad(0,0,ui_width_,416,{0,0,0,.48f});
+ if(!menu||!menu->available){
+  text((ui_width_-text_width(hud.pause,22))/2,190,hud.pause,22);
+  text((ui_width_-text_width(hud.resume,14))/2,220,hud.resume,14);
+  return;
+ }
+
+ const auto labels=ship_pause_text(language_);
+ struct Row {ShipIdentity base;std::uint32_t token;std::string_view name;};
+ std::array<Row,12> choices{};unsigned total=0,focused_index=0;
+ for(const auto& profile:ship_profiles)if(menu->available&ship_bit(profile.identity))choices[total++]={profile.identity,0,ship_name(profile.identity,language_)};
+ for(std::size_t i=0;i<menu->custom_count&&i<menu->custom.size();++i){const auto& entry=menu->custom[i];choices[total++]={entry.base,entry.token,entry.name};}
+ for(unsigned i=0;i<total;++i)if(choices[i].token==menu->custom_cursor&&(choices[i].token||choices[i].base==menu->cursor))focused_index=i;
+ const auto rows=std::min(total,6u),first=focused_index>=rows?focused_index-rows+1:0;
+ constexpr float width=210, row_height=27, inset=13;
+ const float height=90+row_height*float(rows);
+ const float x=std::max(14.f,(ui_width_-550.f)*.5f+16.f),y=(416-height)*.5f;
+ const std::array<float,4> gold{.81f,.77f,.55f,1},light{.84f,.86f,.96f,1};
+ quad(x+2,y+3,width,height,{0,0,0,.72f});
+ quad(x,y,width,height,{.32f,.30f,.23f,1});
+ quad(x+1,y+1,width-2,height-2,{.62f,.59f,.43f,1});
+ quad(x+1,y+1,width-2,1,{.81f,.78f,.60f,1});
+ quad(x+1,y+height-2,width-2,1,{.42f,.40f,.29f,1});
+ quad(x+3,y+3,width-6,height-6,{.065f,.075f,.11f,.98f});
+ quad(x+4,y+4,width-8,33,{.10f,.12f,.20f,1});
+ text(x+inset,y+11,hud.pause,17,light);
+ text(x+width-inset-text_width(labels.title,14),y+14,labels.title,14);
+ quad(x+inset,y+39,width-2*inset,1,{.34f,.34f,.42f,1});
+
+ float row_y=y+45;
+ for(unsigned i=first;i<first+rows;++i){
+  const auto& choice=choices[i];
+  const bool focused=i==focused_index;
+  if(focused){
+   quad(x+8,row_y,width-16,row_height-3,{.14f,.20f,.35f,1});
+   quad(x+8,row_y,2,row_height-3,gold);
+  }
+  text(x+inset+4,row_y+6,choice.name.substr(0,20),15,
+       focused?gold:std::array<float,4>{.63f,.73f,1,1});
+  if(choice.token==menu->active_custom&&(choice.token||choice.base==active))
+   text(x+width-inset-text_width(labels.equipped,12),row_y+8,labels.equipped,12,light);
+  row_y+=row_height;
+ }
+ quad(x+inset,row_y+5,width-2*inset,1,{.34f,.34f,.42f,1});
+ if(total>1)text(x+inset,row_y+15,labels.select,13);
+ text(x+width-inset-text_width(labels.resume,13),row_y+15,labels.resume,13);
+}
+void SceneRenderer::draw(const VoyageController& voyage,const FlightState& f,int width,int height,ShipIdentity ship,bool paused,float entry_progress,float approach_progress,float scene_seconds,const ShipDamageState* damage,int waypoint,bool map_available,bool map_backdrop,const ShipPauseMenu* ship_menu,std::uint32_t custom_ship){
  stats_={};
  if(!program_||width<1||height<1)return;
  const auto* profile=ship_profile(ship);if(!profile)return;
  if(!supports_ship(ship))throw std::runtime_error("Selected ship appearance is unavailable");
+ const auto* custom=registry_?registry_->find(custom_ship):nullptr;
+ if(custom_ship&&(!custom||custom->base!=ship||groups_.find(custom->group)==groups_.end()))throw std::runtime_error("Selected custom ship appearance is unavailable");
  const bool entry=voyage.phase()==Phase::Departure;
  const auto& hull=damage?*damage:voyage.ship_damage();
  const auto c=entry?presentation::space_entry_camera(f,entry_progress):f.camera;
@@ -180,20 +255,26 @@ void SceneRenderer::draw(const VoyageController& voyage,const FlightState& f,int
  gl_.Disable(0xb71);gl_.DepthMask(0);auto sky=get("planet_novalis");sky.texture=sky_;mesh(sky,vp,model(c.position,0,0,0,1500),1);gl_.Enable(0xb71);gl_.DepthMask(1);
  const auto* sites=voyage.catalog_data();const auto site_count=voyage.catalog_count();
  for(std::size_t i=0;i<site_count;++i){const auto& body=sites[i];if(render_math::sphere_visible(vp,body.position,body.radius))group(body.asset_id,vp,model(body.position,0,0,0,body.radius),body.kind==DestinationKind::Planet?.86f:1.f,c.position);}
- const std::string ship_id=profile->asset_id;
+ const std::string ship_id=custom?custom->group:profile->asset_id;
  const auto ship_model=model(f.position,f.model_yaw,f.model_pitch,f.model_roll,1);
  if(!hull.destroyed||assets_.ship_effects.explosion.rgba.empty()||hull.destruction_progress<.08f)group(ship_id,vp,ship_model,.85f,c.position);
  const auto& combat=voyage.combat();const auto& alive=combat.alive_mask();
  const auto& disappeared=combat.destroyed_seconds();
- asteroids_.draw(vp,scene_seconds,alive.empty()?nullptr:alive.data(),alive.size(),combat.revision(),disappeared.empty()?nullptr:disappeared.data());
+ const auto& hit_flashes=combat.hit_flashes();
+ asteroids_.draw(vp,scene_seconds,alive.empty()?nullptr:alive.data(),alive.size(),combat.event_revision(),
+     disappeared.empty()?nullptr:disappeared.data(),hit_flashes.empty()?nullptr:hit_flashes.data());
  const auto& rocks=asteroids_.last_stats();stats_.asteroid_draws=rocks.draws;stats_.asteroid_instances=rocks.instances;stats_.asteroid_culled_batches=rocks.culled_batches;
  stats_.draws+=rocks.draws;stats_.triangles+=unsigned(rocks.triangles);
  projectiles_.draw(vp,c,combat,ship,scene_seconds);
  const auto& shots=projectiles_.last_stats();stats_.projectile_draws=shots.draws;stats_.projectiles=shots.projectiles;stats_.impact_sprites=shots.effects;
  stats_.draws+=shots.draws;stats_.triangles+=shots.triangles;
- ship_effects_.draw(vp,ship_model,c,ship,f.boost_fraction,scene_seconds,hull.hit_flash,hull.destroyed?hull.destruction_progress:-1.f);
+ ship_effects_.draw_slot(vp,ship_model,c,custom?registry_->effect_slot(custom_ship):profile->slot,f.boost_fraction,scene_seconds,hull.hit_flash,hull.destroyed?hull.destruction_progress:-1.f);
  const auto& effects=ship_effects_.last_stats();stats_.exhaust_draws=effects.draws;stats_.thrusters=effects.thrusters;stats_.effect_sprites=effects.sprites;
  stats_.draws+=effects.draws;stats_.triangles+=effects.triangles;
+ if(map_backdrop){
+  gl_.DepthMask(1);gl_.BindVertexArray(0);gl_.UseProgram(0);
+  return;
+ }
  // The independent instanced pass owns its program/VAO/depth state. Restore
  // this program before the existing radar, font and final fade are drawn.
  gl_.UseProgram(program_);gl_.ActiveTexture(0x84c0);
@@ -218,9 +299,22 @@ void SceneRenderer::draw(const VoyageController& voyage,const FlightState& f,int
   gl_.Uniform1i(health_mode_,0);
  }
  quad(rx-51,ry-51,102,102,{1,1,1,.875f*hud_alpha},radar_);
+ const bool navigation_visible=voyage.phase()==Phase::FreeFlight&&!hull.destroyed&&!paused;
+ const auto* tracked=navigation_visible?active_waypoint(voyage,waypoint):nullptr;
  for(std::size_t i=0;i<site_count;++i){const auto& d=sites[i];Vec3 delta=d.position-f.position;const float forward=std::cos(f.yaw)*delta.x+std::sin(f.yaw)*delta.y,right=std::sin(f.yaw)*delta.x-std::cos(f.yaw)*delta.y;float dx=right*.075f,dy=-forward*.075f;const float mag=std::sqrt(dx*dx+dy*dy);if(mag>r-7){dx*=((r-7)/mag);dy*=((r-7)/mag);}const bool selected=voyage.candidate()==&d;const bool open=voyage.destination_unlocked(d.level);const std::array<float,4> contact=open?std::array<float,4>{selected?.8f:.5f,selected?.9f:.7f,1,hud_alpha}:std::array<float,4>{selected?.7f:.48f,selected?.71f:.49f,selected?.73f:.51f,.85f*hud_alpha};circle(rx+dx,ry+dy,site_count>3?(selected?2.7f:2.1f):3.f,contact,true);}
+ if(tracked){
+  const Vec3 delta=tracked->position-f.position;
+  float dx=(std::sin(f.yaw)*delta.x-std::cos(f.yaw)*delta.y)*.075f;
+  float dy=-(std::cos(f.yaw)*delta.x+std::sin(f.yaw)*delta.y)*.075f;
+  const float distance=std::sqrt(dx*dx+dy*dy);
+  if(distance>r-7){dx*=(r-7)/distance;dy*=(r-7)/distance;}
+  circle(rx+dx,ry+dy,4.6f,{1,.86f,.44f,1},false);
+  draw_waypoint(*tracked,vp);
+ }
+ if(navigation_visible&&map_available)
+  text(19,23,language_==HudLanguage::Italian?"SELECT Mappa":"SELECT Map",12);
  if(voyage.phase()==Phase::FreeFlight)if(const auto* candidate=voyage.candidate()){
-  const bool open=voyage.candidate_unlocked();const std::string label=open?std::string(1,char(0x12))+" Entra - "+candidate->name:"Coordinate sconosciute";
+  const auto label=destination_prompt(*candidate,voyage.candidate_unlocked(),language_);
   const float text_w=text_width(label,16),x=(ui_width_-text_w)/2,y=372;
   stats_.prompt_candidate=candidate->level;stats_.font_texture=font_;
   stats_.prompt_x=x;stats_.prompt_y=y;stats_.prompt_width=text_w;stats_.prompt_alpha=1;
@@ -230,7 +324,7 @@ void SceneRenderer::draw(const VoyageController& voyage,const FlightState& f,int
  const float black=hull.destroyed?health_meter::destruction_black(hull.destruction_progress):entry?presentation::entry_black(entry_progress):
   (voyage.phase()==Phase::Approach||voyage.phase()==Phase::Arrival)?presentation::approach_black(approach_progress):0.f;
  if(black>0)quad(0,0,ui_width_,416,{0,0,0,black});
- if(paused){quad(0,0,ui_width_,416,{0,0,0,.48f});const std::string label="Pausa";text((ui_width_-text_width(label,22))/2,190,label,22);text((ui_width_-text_width("START Riprendi",14))/2,220,"START Riprendi",14);}
+ if(paused)draw_pause(ship,ship_menu);
  gl_.DepthMask(1);gl_.BindVertexArray(0);gl_.UseProgram(0);
 }
 void SceneRenderer::close(){projectiles_.close();ship_effects_.close();asteroids_.close();if(!program_)return;for(auto& m:meshes_){gl_.DeleteBuffers(1,&m.ebo);gl_.DeleteBuffers(1,&m.vbo);gl_.DeleteVertexArrays(1,&m.vao);}for(auto tex:mesh_textures_)gl_.DeleteTextures(1,&tex);mesh_textures_.clear();meshes_.clear();groups_.clear();gl_.DeleteTextures(1,&font_);gl_.DeleteTextures(1,&white_);gl_.DeleteTextures(1,&sky_);gl_.DeleteTextures(1,&radar_);gl_.DeleteTextures(1,&health_indices_);gl_.DeleteTextures(1,&health_palette_);for(auto id:reticle_)if(id)gl_.DeleteTextures(1,&id);reticle_={};gl_.DeleteBuffers(1,&ui_vbo_);gl_.DeleteVertexArrays(1,&ui_vao_);gl_.DeleteProgram(program_);program_=ui_vao_=ui_vbo_=font_=white_=sky_=radar_=health_indices_=health_palette_=0;}

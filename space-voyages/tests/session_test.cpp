@@ -6,7 +6,7 @@
 namespace {
 int fake_level=3;
 std::vector<unsigned char> fake_memory(0x2000000);
-openrac_api fake_api{};
+ClientApi fake_api{};
 unsigned checks{};
 Session* watched_session{};
 bool watch_abort_reads{},stale_abort_read{};
@@ -167,6 +167,69 @@ int main(){
   require(guns.paused&&guns.voyage.combat().state().shots==shots,"held Square/L1 cannot fire, accumulate time or consume anything while paused");
   require(fake_memory==native_before&&original_calls==0&&transient_calls==0,"scene gun, damage and pause paths change no bytes of native32MiB and invoke no native loader");
  }
+ for(const auto* disc:{&disc::ntsc_u,&disc::pal}){
+  reset_world(*disc);
+  SceneAssets scene;
+  for(const auto& profile:ship_profiles){
+   MeshAsset mesh;mesh.id=profile.asset_id;scene.meshes.push_back(std::move(mesh));
+  }
+  Session selection(&fake_api,nullptr,*disc,std::move(scene));
+  selection.frame();require(selection.voyage.departure_complete(),"ship selection fixture enters normal free flight");
+  auto tick=[&](std::uint16_t buttons){return selection.tick(1.f/60,buttons,nullptr);};
+  tick(0);tick(8);
+  require(selection.paused&&selection.ship_menu.available==ship_bit(ShipIdentity::Green),"only the boarded default is shown before the next native acquisition");
+  tick(0x40);tick(0x4000);
+  require(selection.ship==531,"navigation cannot select a ship missing its progress flags");
+  put<std::uint8_t>(disc->coordinates.value+8,1);
+  put<std::uint8_t>(disc->coordinates.value+14,1);
+  tick(0);
+  require(selection.ship_menu.available==ship_bit(ShipIdentity::Green),"having coordinates alone is insufficient to unlock the Orange and Purple ships");
+  put<std::uint8_t>(disc->special_items.value+0x2a,1);
+  const auto before_selection=fake_memory;
+  tick(0x40);tick(0x40);
+  require(selection.ship_menu.cursor==ShipIdentity::Red&&selection.ship==531,"a Down edge highlights the newly unlocked ship while the active ship stays unchanged");
+  const auto flight=selection.voyage.flight();
+  tick(0x4000);
+  require(selection.paused&&selection.ship==532&&selection.voyage.ship_identity()==ShipIdentity::Red,"Cross confirms the unlocked variant in the scene and native arrival state");
+  require(selection.voyage.flight().ticks==flight.ticks&&length(selection.voyage.flight().position-flight.position)==0&&fake_memory==before_selection,"ship selection preserves position and writes no native progress");
+  tick(0x5000);tick(0x5000);
+  require(!selection.paused&&selection.voyage.phase()==Phase::FreeFlight&&selection.voyage.flight().boost_fraction==0,"Triangle resumes and held Select/Boost actions cannot leak into flight");
+ }
+ for(const auto* disc:{&disc::ntsc_u,&disc::pal}){
+  reset_world(*disc);
+  put<unsigned short>(0x200a6,533);
+  put<std::uint8_t>(disc->coordinates.value+3,1);
+  SceneAssets scene;
+  for(const auto& profile:ship_profiles){
+   MeshAsset mesh;mesh.id=profile.asset_id;scene.meshes.push_back(std::move(mesh));
+  }
+  Session selection(&fake_api,nullptr,*disc,std::move(scene));
+  const auto before_switch=fake_memory;
+  selection.frame();
+  require(selection.ship==533&&selection.voyage.departure_complete(),
+          "fixture boards the Blarg Fighter from native ship data");
+  const auto available=ship_bit(ShipIdentity::Green)|ship_bit(ShipIdentity::Purple);
+  require(selection.selectable_ships()==available,
+          "the boarded fighter remains available without its campaign marker");
+  selection.select_ship(ShipIdentity::Green);
+  require(selection.ship==531&&selection.selectable_ships()==available,
+          "switching to the courier keeps the boarded fighter in the roster");
+  selection.select_ship(ShipIdentity::Purple);
+  require(selection.ship==533&&selection.voyage.ship_identity()==ShipIdentity::Purple,
+          "the boarded fighter can be selected again");
+  selection.select_ship(ShipIdentity::Red);
+  require(selection.ship==533&&fake_memory==before_switch,
+          "locked ships stay unavailable and the switch writes no campaign data");
+  selection.voyage.cancel();
+  require(selection.selectable_ships()==0,"the roster is only available in flight");
+  require(selection.voyage.begin(3,selection.coordinates(),ShipIdentity::Green)&&
+          selection.voyage.departure_complete(),"a later voyage can board a different ship");
+  selection.identity=ShipIdentity::Green;
+  selection.ship=531;
+  require(selection.selectable_ships()==ship_bit(ShipIdentity::Green),
+          "a different boarding does not inherit fallback availability from the previous voyage");
+ }
+ #include "ship_provider_session.inc"
  std::printf("Session CPU checks:%u passed; abort/rearm, pause/catchup/arrivalack, regional fade reentry/freeze/order, optional scene geometry and staging-safe fallback\n",checks);
  return 0;
 }

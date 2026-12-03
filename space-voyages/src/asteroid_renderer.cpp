@@ -69,11 +69,13 @@ layout(location=6)in vec4 axis_speed;
 layout(location=7)in vec4 phase_tint;
 uniform mat4 view_projection;
 uniform float presentation_time;
+uniform float hit_fade_rate;
 uniform sampler2D alive_mask;
 out vec3 n;
 out vec2 t;
 out vec4 vcolor;
 out vec4 rect;
+out float damage_flash;
 vec3 rotate_axis(vec3 p,vec3 axis,float c,float s){
     return p*c+cross(axis,p)*s+axis*dot(axis,p)*(1.0-c);
 }
@@ -83,9 +85,11 @@ void main(){
     vec3 p=rotate_axis(position,axis_speed.xyz,c,s)*center_radius.w+center_radius.xyz;
     gl_Position=view_projection*vec4(p,1.0);
     int rock_id=int(phase_tint.w+.5);
-    vec2 alive_time=texelFetch(alive_mask,ivec2(rock_id%256,rock_id/256),0).rg;
+    vec4 alive_time=texelFetch(alive_mask,ivec2(rock_id%256,rock_id/256),0);
     if(alive_time.x<.5&&presentation_time>=alive_time.y)
         gl_Position=vec4(2.0,2.0,2.0,1.0);
+    damage_flash=alive_time.b>=0.0&&presentation_time>=alive_time.b
+        ?clamp((alive_time.a-presentation_time)*hit_fade_rate,0.0,1.0):0.0;
     n=rotate_axis(normal,axis_speed.xyz,c,s);
     t=uv;vcolor=vertex_color*vec4(phase_tint.yz,1.0,1.0);rect=tile_rect;
 })GLSL";
@@ -94,6 +98,7 @@ in vec3 n;
 in vec2 t;
 in vec4 vcolor;
 in vec4 rect;
+in float damage_flash;
 uniform sampler2D image;
 uniform int alpha_mode;
 uniform float alpha_cutoff;
@@ -111,7 +116,9 @@ void main(){
     vec4 p=texture(image,st)*vcolor;
     if(alpha_mode==1&&p.a<alpha_cutoff)discard;
     float light=max(dot(normalize(n),normalize(vec3(-.4,-.3,.85))),0.0);
-    color=vec4(p.rgb*(.86+.14*light),1.0);
+    vec3 surface=p.rgb*(.86+.14*light);
+    vec3 hit_color=vec3(max(surface.r,.7),surface.g*.18,surface.b*.18);
+    color=vec4(mix(surface,hit_color,damage_flash),1.0);
 })GLSL";
 }
 
@@ -174,9 +181,10 @@ void AsteroidRenderer::initialize(GlApi::GetProc loader,const SceneAssets& asset
         atlas_mode_=gl_.GetUniformLocation(program_,"atlas_mode");wrap_s_=gl_.GetUniformLocation(program_,"wrap_s");wrap_t_=gl_.GetUniformLocation(program_,"wrap_t");
         gl_.UseProgram(program_);gl_.Uniform1i(gl_.GetUniformLocation(program_,"image"),0);
         gl_.Uniform1i(gl_.GetUniformLocation(program_,"alive_mask"),1);
+        gl_.Uniform1f(gl_.GetUniformLocation(program_,"hit_fade_rate"),1.f/AsteroidHitFlash::duration_seconds);
         asteroid_count_=layout.asteroids().size();mask_height_=int(std::max(std::size_t(1),(asteroid_count_+255)/256));
         mask_pixels_.assign(std::size_t(mask_height_)*256*4,0);
-        for(std::size_t i=0;i<mask_pixels_.size();i+=4){mask_pixels_[i]=1;mask_pixels_[i+3]=1;}
+        for(std::size_t i=0;i<mask_pixels_.size();i+=4){mask_pixels_[i]=1;mask_pixels_[i+2]=mask_pixels_[i+3]=-1;}
         gl_.GenTextures(1,&alive_texture_);
         if(!alive_texture_)throw std::runtime_error("Could not allocate asteroid alive mask");
         gl_.ActiveTexture(0x84c1);gl_.BindTexture(texture_2d,alive_texture_);
@@ -284,22 +292,28 @@ void AsteroidRenderer::draw_batch(const Batch& batch){
     }
 }
 void AsteroidRenderer::draw(const Matrix& view_projection,float presentation_seconds,
-        const std::uint8_t* alive,std::size_t count,std::uint64_t revision,const double* destroyed_seconds){
+        const std::uint8_t* alive,std::size_t count,std::uint64_t revision,const double* destroyed_seconds,const AsteroidHitFlash* hit_flashes){
     stats_={};if(!initialized())return;
-    if((alive&&count!=asteroid_count_)||(!alive&&(count||destroyed_seconds)))
+    if((alive&&count!=asteroid_count_)||(!alive&&(count||destroyed_seconds||hit_flashes)))
         throw std::invalid_argument("Asteroid alive mask does not match the static layout");
     for(float value:view_projection)if(!std::isfinite(value))return;
     if(!std::isfinite(presentation_seconds))return;
     gl_.ActiveTexture(0x84c1);gl_.BindTexture(texture_2d,alive_texture_);
-    if((alive&&(!custom_mask_||revision!=mask_revision_||timed_mask_!=(destroyed_seconds!=nullptr)))||(!alive&&custom_mask_)){
+    if((alive&&(!custom_mask_||revision!=mask_revision_||timed_mask_!=(destroyed_seconds!=nullptr)||flash_mask_!=(hit_flashes!=nullptr)))||(!alive&&custom_mask_)){
         for(std::size_t i=0;i<asteroid_count_;++i){
             const bool living=!alive||alive[i];const double death=destroyed_seconds&&!living?destroyed_seconds[i]:0;
             if(!std::isfinite(death)||death<0||death>std::numeric_limits<float>::max())
                 throw std::invalid_argument("Invalid continuous asteroid destruction time");
             mask_pixels_[i*4]=living?1.f:0.f;mask_pixels_[i*4+1]=float(death);
+            const auto flash=hit_flashes?hit_flashes[i]:AsteroidHitFlash{};
+            if(!std::isfinite(flash.begin_seconds)||!std::isfinite(flash.end_seconds)||
+               !((flash.begin_seconds==-1.&&flash.end_seconds==-1.)||
+                 (flash.begin_seconds>=0&&flash.end_seconds>=flash.begin_seconds&&flash.end_seconds<=std::numeric_limits<float>::max())))
+                throw std::invalid_argument("Invalid continuous asteroid hit interval");
+            mask_pixels_[i*4+2]=float(flash.begin_seconds);mask_pixels_[i*4+3]=float(flash.end_seconds);
         }
         gl_.TexSubImage2D(texture_2d,0,0,0,256,mask_height_,0x1908,0x1406,mask_pixels_.data());
-        custom_mask_=alive!=nullptr;timed_mask_=destroyed_seconds!=nullptr;mask_revision_=revision;
+        custom_mask_=alive!=nullptr;timed_mask_=destroyed_seconds!=nullptr;flash_mask_=hit_flashes!=nullptr;mask_revision_=revision;
     }
     gl_.UseProgram(program_);gl_.ActiveTexture(0x84c0);gl_.Enable(0xb71);gl_.DepthMask(1);gl_.DepthFunc(0x201);
     gl_.Disable(0xbe2);gl_.Disable(0xb44);gl_.Disable(0xb90);gl_.Disable(0xc11);
@@ -327,7 +341,7 @@ void AsteroidRenderer::close()noexcept{
     for(auto texture:textures_)if(texture)release([&]{gl_.DeleteTextures(1,&texture);});
     if(alive_texture_)release([&]{gl_.DeleteTextures(1,&alive_texture_);});
     if(program_)release([&]{gl_.DeleteProgram(program_);});
-    program_=alive_texture_=0;asteroid_count_=0;mask_height_=0;mask_pixels_.clear();custom_mask_=timed_mask_=false;mask_revision_=0;
+    program_=alive_texture_=0;asteroid_count_=0;mask_height_=0;mask_pixels_.clear();custom_mask_=timed_mask_=flash_mask_=false;mask_revision_=0;
     batches_.clear();geometry_.clear();textures_.clear();stats_={};
 }
 }

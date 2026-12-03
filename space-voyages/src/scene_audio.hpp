@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace spacevoyages {
@@ -14,11 +15,27 @@ enum class SceneAudioClipId : std::uint8_t {
     Turbo531,Turbo532,Turbo533,Count
 };
 inline constexpr std::size_t scene_audio_clip_count=static_cast<std::size_t>(SceneAudioClipId::Count);
+// Native SDef distance request plus the bank/tone gain baked into near PCM.
+// The ratio is computed at the native centre-pan voice-register boundary;
+// game Music/Effects masters remain the host mixer's responsibility.
+struct SceneAudioDistance {
+    float near_distance{},far_distance{};
+    std::int32_t near_request{},far_request{};
+    std::uint32_t flags{},bank_volume=127,tone_volume=127;
+};
+bool valid_audio_distance(const SceneAudioDistance&)noexcept;
+float audio_distance_gain(const SceneAudioDistance&,float distance)noexcept;
+constexpr bool spatial_audio_clip(SceneAudioClipId id)noexcept {
+    return id==SceneAudioClipId::Laser532||id==SceneAudioClipId::Laser533||
+        id==SceneAudioClipId::RockHit||id==SceneAudioClipId::RockDestroyed||
+        id==SceneAudioClipId::ShipHit||id==SceneAudioClipId::ShipDestroyed||id==SceneAudioClipId::Respawn;
+}
 struct SceneAudioClip {
     std::vector<std::int16_t> samples; // owned decoded interleaved S16 PCM
     std::uint32_t sample_rate{},channels{};
     std::uint64_t loop_begin_frame{},loop_end_frame{}; // end exclusive;0=frames
     float gain=1.f,pitch=1.f;
+    std::optional<SceneAudioDistance> distance;
 };
 struct SceneAudioShipDefinition {
     SceneAudioClipId engine=SceneAudioClipId::Engine531;
@@ -69,6 +86,7 @@ struct SceneAudioFrame {
     bool paused{},free_flight{},scene_active=true;
     ShipDamageState damage{};
     const SpaceCombat* combat{};
+    std::optional<Vec3> listener_position; // presentation camera, never a fixed seat
 };
 struct SceneAudioStats {
     bool active{},paused{},failed{};
@@ -77,6 +95,7 @@ struct SceneAudioStats {
     std::uint64_t laser_events{},impact_events{},rock_destructions{};
     std::uint64_t ship_hits{},ship_destructions{},respawns{};
     std::uint64_t one_shots_played{},dropped_one_shots{};
+    std::uint64_t skipped_spatial_cues{}; // missing/non-finite listener or emitter
 };
 class SceneAudio final {
 public:
@@ -112,7 +131,7 @@ private:
     bool has(SceneAudioClipId)const noexcept;
     bool loop(std::uint32_t&,SceneAudioClipId,bool music,float gain,float pitch);
     void stop(std::uint32_t&);
-    void cue(SceneAudioClipId,float gain=1.f);
+    void cue(SceneAudioClipId,float gain=1.f,const Vec3* emitter=nullptr,const Vec3* listener=nullptr);
     void voices();
     void consume_combat(const SceneAudioFrame&,bool playable);
 };

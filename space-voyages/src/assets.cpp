@@ -218,7 +218,7 @@ void scene_audio(SceneAssets& out,const std::filesystem::path& root,std::size_t&
  const auto path=root/"audio.tsv";if(!std::filesystem::exists(path))return;
  std::ifstream manifest(path);if(!manifest)throw std::runtime_error("Cannot read audio.tsv");
  constexpr std::array<const char*,scene_audio_clip_count> names{{"music","engine_531","engine_532","engine_533","laser_532","laser_533","rock_hit","rock_destroyed","ship_hit","ship_destroyed","respawn","turbo_531","turbo_532","turbo_533"}};
- std::array<bool,scene_audio_clip_count> clips{},gains{},pitches{};
+ std::array<bool,scene_audio_clip_count> clips{},gains{},pitches{},distances{};
  bool format=false;std::size_t audio_used=0;std::string line;
  while(std::getline(manifest,line)){
   std::istringstream row(line);std::string kind;if(!(row>>kind)||kind[0]=='#')continue;
@@ -249,12 +249,19 @@ void scene_audio(SceneAssets& out,const std::filesystem::path& root,std::size_t&
    float value{};auto& seen=kind=="gain"?gains[index]:pitches[index];
    if(seen||!(row>>value)||!std::isfinite(value)||value<(kind=="gain"?0.f:.25f)||value>4)throw std::runtime_error("Invalid scene-audio gain or pitch");
    complete_effect_record(row);(kind=="gain"?clip.gain:clip.pitch)=value;seen=true;
+  }else if(kind=="distance"){
+   SceneAudioDistance value{};
+   if(distances[index]||!spatial_audio_clip(static_cast<SceneAudioClipId>(index))||
+      !(row>>value.near_distance>>value.far_distance>>value.near_request>>value.far_request>>value.flags>>value.bank_volume>>value.tone_volume)||
+      !valid_audio_distance(value))throw std::runtime_error("Invalid scene-audio distance definition");
+   complete_effect_record(row);clip.distance=value;distances[index]=true;
   }else throw std::runtime_error("Unknown scene-audio record: "+kind);
  }
  // Gemlik has no dedicated respawn cue. Its absence is intentional; do not
  // substitute an unrelated sound or a synthetic silent payload.
  clips[std::size_t(SceneAudioClipId::Respawn)]=true;
  if(!manifest.eof()||!format||!std::all_of(clips.begin(),clips.end(),[](bool value){return value;}))throw std::runtime_error("Incomplete scene-audio manifest");
+ for(std::size_t i=0;i<distances.size();++i)if(distances[i]&&out.audio.clips[i].samples.empty())throw std::runtime_error("Scene-audio distance definition has no PCM clip");
  out.audio_available=true;
 }
 void weapons(SceneAssets& out,const std::filesystem::path& root,std::size_t& used,std::size_t budget){

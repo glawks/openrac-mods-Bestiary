@@ -1,0 +1,136 @@
+# Local game asset preparation
+
+The public Space Voyages package contains **zero Ratchet & Clank assets**.
+It ships executable/source tools and their licenses. Models, textures, fonts,
+effects, and PCM audio are derived on the player's computer from their own disc.
+The preparer never downloads resources, launches the game, opens an audio
+device, changes the source ISO/exports, or requires a private RAM capture.
+
+The Windows mod can invoke the bundled helper on first load. Manual use is:
+
+```powershell
+.\tools\windows-x86_64\space-voyages-assets.exe `
+  --data "C:\Games\OpenRAC\active\rac1\data" `
+  --region pal `
+  --out "$env:LOCALAPPDATA\openrac\space-voyages\native-assets-v1-pal"
+```
+
+`--data` accepts an ISO directly or the installed game/data directory that
+contains it. It recognises OpenRAC's `iso_data/rac1/disc.iso` layout and searches
+only inside the supplied directory, to a bounded depth. The ISO must remain
+available; an extracted boot executable without its disc image is insufficient.
+Supported discs are PAL Europe v2.00 (`SCES_509.16`) and NTSC-U v1.00
+(`SCUS_971.99`). The executable's known size and SHA-1 identify the region;
+file names alone are never trusted. Other PAL revisions/Japanese discs are
+rejected rather than using the wrong source offsets.
+
+`--out` must be a **new** directory. A previous complete cache is checked with:
+
+```powershell
+.\tools\windows-x86_64\space-voyages-assets.exe --verify "C:\path\to\native-assets-v1-pal" --region pal
+```
+
+Verification is portable: it needs no source ISO, old temporary build directory,
+external editor, Python installation or audio helper. It checks the complete
+SHA-256 inventory, geometry/index/texture dimensions, finite unit normals,
+JSON/TSV agreement, catalog completeness, and all 13 PCM role dimensions.
+It detects missing, added or changed cache files.
+
+## First preparation
+
+Allow several minutes and roughly 2 GiB of temporary free disk space. The helper
+prints progress to stdout; the mod's bootstrap captures it in its preparation
+log. The first complete PAL preparation measured 373.453 seconds on the author's
+computer. Subsequent loads use the complete cache. Temporary files are created
+beside the requested output and cleaned up after success or a reported failure.
+
+The pipeline uses the established OpenRAC editor's readers and native audio
+code. Its versioned source subset is in `tools/vendor/openrac`; `UPSTREAM.json`
+records every file's size and SHA-256. It is pinned to the format-4 editor and
+matching SoundPlayer/SPU API used by this asset pipeline, independently of the
+runtime SDK. The newest OpenRAC extractor has evolved its export and audio APIs;
+an unrelated installed editor is not imported implicitly.
+
+Only required levels are exported: Blarg 6, Gemlik 13, Drek's fleet 17, and the
+native flight scene 98. All station terrain and placed TIE LOD0 geometry is
+retained, with original lighting, texture wrapping, and lossless padded atlases.
+Only required Moby classes are exported: cinematic ships 531/532/533, native
+asteroids 212/1412, and the Gemlik laser 1009. Native globe previews, font metrics,
+radar, flames, health, reticle, and Gemlik audio are read directly from the disc.
+
+The resulting canonical pack has:
+
+- 15 planetary globes and three distinct station/fleet assemblies: 18 destinations.
+- Three canonical ships, two native asteroid variants, native weapon/effect data.
+- 13 semantic audio roles rendered locally by the matching OpenRAC SPU/ADSR code,
+  original Gemlik requested music tracks 2/3, neutral gain/pitch, native loop points,
+  and the reviewed destruction-distance profile.
+- No dependency on the optional Original/Garage hull, cockpit, Ratchet/Clank crew,
+  or any private RAM/pose capture.
+
+Optional `--levels "C:\path\to\port\pal"` reuses existing **unmodified format-4**
+OpenRAC exports. Levels 6, 13, 17 and 98 must match the verified region. If an
+installed export uses another format, omit this option: the bundled reader
+creates its own temporary exports. Model/texture/topology consistency is checked
+by each builder before it extends the pack. No graphics-pack override is used.
+
+## Cache contract
+
+Pipeline version 1 publishes into a cache such as `native-assets-v1-pal`.
+All stages operate in a fresh sibling directory. After every stage's source and
+output checks and a final self-contained verification, the helper writes:
+
+- `asset-manifest.json`: schema 1, pipeline_version 1, status `complete`, verified
+  region and boot identity, canonical catalog, source-code/helper hashes, stage
+  results, source-unchanged result, elapsed time, and full relative-file SHA-256
+  inventory. No path outside the cache is required by the cache verifier.
+- `cache-ready.txt`: exact bytes `SVASSET1\npal\n` or `SVASSET1\nntsc\n`.
+- `cache-inventory.sha256`: deterministic sorted standard `sha256sum` records,
+  `<64 lowercase hexadecimal characters>  <relative path>\n`, covering all
+  runtime files and provenance metadata. Only these three top-level control
+  files are excluded to avoid self-reference. The DLL verifies every listed
+  file before reusing a cache.
+
+The complete staging directory is then renamed to the new output on the same
+volume. Existing outputs are refused; incomplete directories are never reused.
+The historical provenance JSON files retain their original source/stage paths as
+audit information. Use `--verify` above to check a published cache; the older
+individual builder verifiers additionally compare their temporary parents while
+the pipeline is running.
+
+Do not upload the generated cache, level exports, source audio staging files,
+or any private assets with a public release. The mod publisher should package
+only authored mod source/binaries, the frozen preparer, and license notices.
+
+## Build the self-contained Windows helper
+
+Python 3.12, an x64 Visual Studio C++ toolchain/CMake, and the pinned build
+requirements are needed by maintainers. Players need none of them.
+
+```powershell
+python -m pip install -r tools/requirements-assets-build.txt
+python tools/freeze_assets.py --out build/asset-tools/windows-x86_64 --work build/asset-tools/work
+```
+
+`--cmake` may name CMake's full executable path. The build first compiles the
+native offline audio helper using only the vendored OpenRAC C++ sources, with a
+static MSVC runtime, then embeds it with Python, Pillow and the audited source
+reader allowlist in `space-voyages-assets.exe`. The output contains `LICENSES/`
+and `build-info.json`; retain them beside the executable. For a prebuilt matching
+audio helper use `--audio-baker path/to/space_native_audio_bake.exe`.
+
+A source-only invocation is also supported after building `tools/audio_bake`:
+
+```powershell
+python tools/prepare_assets.py --data "C:\Discs\owned.iso" --region pal --out local-assets/new-cache `
+  --audio-baker build/audio/Release/space_native_audio_bake.exe
+python -m unittest discover -s tools -p test_prepare_assets.py -v
+```
+
+The mod source and vendored readers are the corresponding source for the frozen
+helper. `tools/vendor_openrac.py` can reproduce its source subset from the
+documented compatible OpenRAC snapshot into a new directory. Refreshing to a new
+reader/audio API requires fresh full-disc validation for each supported region.
+The vendor preserves the MIT editor license, GPL-3.0-or-later notices for shared
+tools/audio code, and upstream third-party notices. These licenses cover the
+tools and never grant redistribution rights to the game resources.

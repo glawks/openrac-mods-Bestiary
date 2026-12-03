@@ -13,9 +13,9 @@ struct Binding {
     const char* version;
     const char* name;
     NativeAddress shared_ship,coordinates,visits,menu,cinematic_mode,pending_destination,mirror;
-    NativeAddress frame_scale,frame_scale_squared,frame_time;
+    NativeAddress frame_scale,frame_scale_squared,frame_time,game_language;
     const char* prepare_target;
-    NativeAddress boarding_sequence;
+    NativeAddress boarding_sequence, special_items;
     const char* parse_boarding_bank;
     const char* fade_to_black;
 };
@@ -28,15 +28,15 @@ inline constexpr Binding pal{
     "pal","PAL (SCES-50916, canonical v2)",
     executable(0x0013e130),executable(0x0013de48),executable(0x0013de60),executable(0x001d5f70),
     level_zero(0x0015f6a8),executable(0x0015f6e4),executable(0x0015eeb4),
-    executable(0x0015ee60),executable(0x0015ee64),executable(0x0015ee6c),
-    "func_L00_00290030",executable(0x0018cc20),"func_00205220","func_001F4E08"
+    executable(0x0015ee60),executable(0x0015ee64),executable(0x0015ee6c),executable(0x0015ee88),
+    "func_L00_00290030",executable(0x0018cc20),executable(0x0013d490),"func_00205220","func_001F4E08"
 };
 inline constexpr Binding ntsc_u{
     "ntsc","NTSC-U (SCUS-97199)",
     executable(0x0013e030),executable(0x0013dd40),executable(0x0013dd58),executable(0x001d5bf0),
     level_zero(0x0015f5c4),executable(0x0015f600),executable(0x0015edb4),
-    executable(0x0015ed60),executable(0x0015ed64),executable(0x0015ed6c),
-    "FUN_L00_0028ed58",executable(0x0018cb20),"FUN_002049f0","FUN_001f4a58"
+    executable(0x0015ed60),executable(0x0015ed64),executable(0x0015ed6c),executable(0x0015ed88),
+    "FUN_L00_0028ed58",executable(0x0018cb20),executable(0x0013d388),"FUN_002049f0","FUN_001f4a58"
 };
 inline const Binding* select(const char* game,const char* version)noexcept {
     if(!game||!version||std::strcmp(game,"rac1"))return nullptr;

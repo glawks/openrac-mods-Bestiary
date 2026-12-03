@@ -1,0 +1,61 @@
+{
+  "date": "2026-11-22",
+  "branch": "main",
+  "version": "0.8.4-dev",
+  "client_commit": "b74a17989d3b8fe79474c23aee4f9d896fa35f6e",
+  "client_version": "1.1.1 with private scene transport ABI1",
+  "minimum_public_sdk": "1.20",
+  "runtime_sdk": "1.31",
+  "client_sha256": "719a1127f9010f8460e0ea59421354899a3f0b20e3b321ba2b635226e5a46252",
+  "dll_sha256": "0a8694b21f1387ca0c1c0850276a499d46ad0fb6a1faabef633a6ef440b33b0f",
+  "zip_sha256": "0c52ee5ff63f89d8a7ad7f6f7be8ee3039b5eebef3d121b256aa20b8f523da3f",
+  "tests": {
+    "private_sdk_17": "39/39",
+    "public_sdk_20": "39/39",
+    "public_sdk_31": "39/39",
+    "bridge_cpu": "3/3",
+    "upstream_vulkan_immediate_work": "passed, actual RTX 4050 pixels",
+    "upstream_mod_loader": "passed through CTest, including per-save sidecars"
+  },
+  "abi": {
+    "public_20_members_preserved": 174,
+    "public_31_members": 195,
+    "prefix_problems": [],
+    "ui_layouts_identical": true
+  },
+  "native_pal_cases": {
+    "locked_ships_and_departure": "passed",
+    "purple_green_purple": "passed, ship-selection scope; stopped during flight at frame limit",
+    "kerwan_novalis_landing": "passed",
+    "select_map_and_native_pause": "passed",
+    "fresh_native_save_with_official_moddata": "passed, native save called by isolated QA trigger after landing",
+    "zip_assets_and_boarding_cancel": "passed"
+  },
+  "saved_ship_payload_hex": "53565350010c030e00000000",
+  "unchanged_asset_files": 187,
+  "pacing": {
+    "presents": 2618,
+    "steady_presents": 2477,
+    "dt_ms": {
+      "median": 16.672,
+      "p95": 17.235,
+      "p99": 17.821,
+      "max": 22.422
+    },
+    "draw_ms": {
+      "median": 0.62,
+      "p95": 1.184,
+      "p99": 1.552,
+      "max": 5.575
+    },
+    "presents_over_33ms": 0,
+    "presents_over_50ms": 0,
+    "screenshots_enabled": false,
+    "motions": "native D-pad right/left plus boost",
+    "window": "2880x1659, 4:3 picture, display rate, VSync",
+    "render_cap_hz": 60
+  },
+  "source_patch_apply_reverse": "clean pinned checkout and identical public SDK header",
+  "runtime_scope": "Windows x64, R&C1 PAL v2.00; synthetic isolated profiles; no NTSC/OpenGL/Linux gameplay claim",
+  "installed_profile_save_files_unchanged": 9
+}

@@ -1,0 +1,9 @@
+{
+  "upstream_commit": "b74a17989d3b8fe79474c23aee4f9d896fa35f6e",
+  "client_version": "1.1.1",
+  "public_api": "1.31",
+  "mod_minimum_public_api": "1.20",
+  "private_bridge_abi": 1,
+  "patch": "space-scene.patch",
+  "patch_sha256": "81ea50f45bed07c3a5326b6ce826249b0e4b46cc40a94d96331ad0107dc7a691"
+}

@@ -33,11 +33,17 @@ std::uint64_t next_nonce()noexcept {
 }
 DestinationGateway::~DestinationGateway()noexcept{cancel();}
 bool DestinationGateway::supported()const noexcept {
+#if OPENRAC_MOD_API_MINOR >= 20
+ return api_&&mod_&&api_->size>=offsetof(openrac_api,api_minor)+sizeof(openrac_api::api_minor)&&api_->api_major==1&&api_->api_minor>=14&&
+     api_->bridge_size>=sizeof(space_voyages_bridge_v1)&&
+     api_->destination_lookup&&api_->destination_campaign&&api_->destination_current&&api_->destination_begin_departure&&api_->destination_prepare&&api_->destination_commit&&api_->destination_cancel;
+#else
     constexpr auto prefix=offsetof(openrac_api,api_minor)+sizeof(openrac_api::api_minor);
     constexpr auto complete=offsetof(openrac_api,destination_cancel)+sizeof(openrac_api::destination_cancel);
     return api_&&mod_&&api_->size>=prefix&&api_->api_major==1&&api_->api_minor>=14&&api_->size>=complete&&
         api_->destination_lookup&&api_->destination_campaign&&api_->destination_current&&api_->destination_begin_departure&&
         api_->destination_prepare&&api_->destination_commit&&api_->destination_cancel;
+#endif
 }
 bool DestinationGateway::lookup(RegisteredDestination expected,openrac_destination& out)const noexcept {
     out={};if(!supported()||!expected.valid())return false;

@@ -8,7 +8,7 @@ namespace {
 unsigned checks;
 void require(bool pass,const char* why){++checks;if(!pass){std::fprintf(stderr,"session_audio: %s\n",why);std::exit(1);}}
 std::vector<unsigned char> memory(0x2000000);
-openrac_api api{};
+ClientApi api{};
 auto* const owner=reinterpret_cast<openrac_mod*>(std::uintptr_t(0x1234));
 struct Fake {
  struct Clip {openrac_transient_audio_pcm pcm{};bool live{};};

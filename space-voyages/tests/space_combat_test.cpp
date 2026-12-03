@@ -51,6 +51,16 @@ void pose(VoyageController& voyage,Vec3 position){
 int main(){
     const auto assets=weapons();const auto ship=stationary();
     {
+        AsteroidHitFlash flash;
+        require(flash.begin_seconds==-1&&flash.end_seconds==-1,"untouched asteroids have no hit flash");
+        flash.record(1.);flash.record(1.1);flash.record(1.05);
+        require(flash.begin_seconds==1.&&std::abs(flash.end_seconds-(1.1+AsteroidHitFlash::duration_seconds))<1e-10,
+            "overlapping contacts refresh one flash even when pool traversal reports them out of order");
+        flash.record(2.);
+        require(flash.begin_seconds==2.&&std::abs(flash.end_seconds-(2.+AsteroidHitFlash::duration_seconds))<1e-10,
+            "a later isolated hit starts a fresh flash at its contact time");
+    }
+    {
         SpaceCombat c;c.set_world({},nullptr,0);require(c.set_assets(assets),"finite explicit model-local mounts configure the core");
         for(int cls:{531,0,534,-1}){c.reset(cls);for(int t=0;t<100;++t)c.step(ship,true);
             require(!c.state().armed&&c.state().shots==0&&active(c)==0,"green531 and unsupported classes never fire, even when asset metadata falsely marks them armed");}
@@ -90,12 +100,26 @@ int main(){
         SpaceCombat c;c.set_world({{{20,0,0},3},{{40,0,0},6}},nullptr,0);c.set_assets(assets);c.reset(532);
         const auto revision=c.revision();pulse(c,ship);
         require(c.asteroid_hp()[0]==2&&c.asteroid_hp()[1]==6&&c.alive_mask()[0]&&c.event_count()==1,"a projectile damages only the nearest live rock once");
+        require(c.hit_flashes()[0].begin_seconds==c.events()[0].scene_seconds&&
+            c.hit_flashes()[0].end_seconds==c.events()[0].scene_seconds+AsteroidHitFlash::duration_seconds&&
+            c.hit_flashes()[1].begin_seconds==-1&&c.revision()==revision,
+            "a nonfatal hit flashes only its rock at exact continuous contact time, independently of destruction revision");
+        const auto flash=c.hit_flashes()[0];const auto hit_revision=c.event_revision();
+        c.select_ship(ShipIdentity::Green);c.select_ship(ShipIdentity::Red);
+        require(c.hit_flashes()[0].begin_seconds==flash.begin_seconds&&c.hit_flashes()[0].end_seconds==flash.end_seconds&&c.event_revision()==hit_revision,
+            "changing ship preserves existing asteroid hit timing");
         pulse(c,ship);pulse(c,ship);
         require(!c.alive_mask()[0]&&c.asteroid_hp()[0]==0&&c.alive_mask()[1]&&c.state().destroyed==1&&c.revision()==revision+1,"small rocks require three hits, then change their stable alive-mask byte and revision once");
+        c.select_ship(ShipIdentity::Green);
+        require(!c.state().armed&&c.state().shots==3&&c.state().destroyed==1&&!c.alive_mask()[0]&&c.revision()==revision+1,"changing ship updates weapon capability without restoring destroyed rocks or resetting combat progress");
+        c.select_ship(ShipIdentity::Purple);
+        require(c.state().armed,"switching to the other armed ship uses its weapon binding");
         for(int i=0;i<6;++i)pulse(c,ship);
         require(!c.alive_mask()[1]&&c.asteroid_hp()[1]==0&&c.state().destroyed==2&&c.state().shots==9,"large rocks require six hits and destroyed nearer rocks no longer block shots");
         const auto count=c.event_count();pulse(c,ship);require(c.event_count()==count,"bullets pass through already destroyed rocks without repeated impacts or rewards");
         const auto* mask_address=&c.alive_mask();const auto before=allocations;c.reset(533);
+        require(c.hit_flashes()[0].begin_seconds==-1&&c.hit_flashes()[1].end_seconds==-1&&c.event_revision()!=hit_revision,
+            "a new journey clears all flashes and invalidates the presentation texture");
         require(allocations==before&&&c.alive_mask()==mask_address&&c.alive_mask()[0]&&c.alive_mask()[1]&&c.asteroid_hp()[0]==3&&c.asteroid_hp()[1]==6&&!c.state().shots&&!c.state().destroyed,"only a new journey resets all rock health, with the same mask lifetime and no allocation");
     }
     {

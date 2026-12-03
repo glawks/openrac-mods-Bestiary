@@ -1,0 +1,9 @@
+{
+  "about": "Space Voyages build pin only; the catalog's other mods keep their own SDK requirements.",
+  "repository": "https://github.com/OpenRAC/OpenRAC.git",
+  "commit": "77eb8339821ed5ad9ee2fabf0d81b83b970126b4",
+  "public_api": "1.42",
+  "minimum_runtime_public_api": "1.20",
+  "private_scene_bridge_abi": 1,
+  "private_client_source": "tools/official-client/source.json"
+}

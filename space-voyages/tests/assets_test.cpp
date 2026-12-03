@@ -41,7 +41,9 @@ int main(int argc,char** argv){
    bool colored=false;for(unsigned i=2;i<254;++i)if(health.palette_rgba[i*4]||health.palette_rgba[i*4+1]||health.palette_rgba[i*4+2])colored=true;
    if(!colored)throw std::runtime_error("Original health arc lost its native colored palette");
   }
-  if(!assets.ship_effects.flame.rgba.empty())for(std::size_t ship_index=0;ship_index<assets.ship_effects.ships.size();++ship_index){
+  // Disk packs contain canonical ships. Provider slots are populated only by
+  // registrations at runtime and have their own registry/renderer coverage.
+  if(!assets.ship_effects.flame.rgba.empty())for(std::size_t ship_index=0;ship_index<spacevoyages::ship_profile_count;++ship_index){
    if(ship_index==3&&!assets.original_ship.available)continue;
    const auto& ship=assets.ship_effects.ships[ship_index];
    if(!ship.count||ship.count>ship.capacity)throw std::runtime_error("Original ship variant has no exhaust mounts");

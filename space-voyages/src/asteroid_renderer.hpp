@@ -2,6 +2,7 @@
 #pragma once
 #include "assets.hpp"
 #include "asteroid_field.hpp"
+#include "asteroid_hit_flash.hpp"
 #include "gl_api.hpp"
 #include <array>
 #include <cstdint>
@@ -29,10 +30,12 @@ public:
     // Geometry/instance buffers are immutable. An optional alive mask updates
     // one preallocated RGBA32F texture only when revision changes. Null means
     // all alive. Optional death times defer hiding to the interpolated hit.
+    // Optional flash intervals use the same texture's B/A channels. Revision
+    // must change for any contact, including hits which do not destroy a rock.
     // Facade/device errors may propagate to the scene owner's fallback guard.
     void draw(const Matrix& view_projection,float presentation_seconds,
         const std::uint8_t* alive=nullptr,std::size_t count=0,std::uint64_t revision=0,
-        const double* destroyed_seconds=nullptr);
+        const double* destroyed_seconds=nullptr,const AsteroidHitFlash* hit_flashes=nullptr);
     void close()noexcept;
     bool initialized()const noexcept{return program_!=0;}
     const Stats& last_stats()const noexcept{return stats_;}
@@ -64,7 +67,7 @@ private:
     int mask_height_{};
     std::vector<float> mask_pixels_;
     std::uint64_t mask_revision_{};
-    bool custom_mask_{},timed_mask_{};
+    bool custom_mask_{},timed_mask_{},flash_mask_{};
     Stats stats_{};
     unsigned shader(unsigned,const char*);
     void draw_batch(const Batch&);

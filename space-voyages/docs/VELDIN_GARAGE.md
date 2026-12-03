@@ -2,9 +2,12 @@
 
 La 0.8 collega il viaggio libero al provider PAL di Veldin Casa. Il codice
 separa osservazione della flotta, politica delle rotte e caricamento dell'host.
-La modalità campaign del provider e i gate privati consentono le prove
-congiunte; il giro completo con Original **non è ancora certificato**.
-Le prove parziali e quelle fallite sono elencate sotto. Nessuna di queste
+La build d'ingresso `a891d74d…` completa la prova funzionale e visiva `o7` con
+Original e progressione canonica di Casa: quattro viaggi e 31 PNG nativi
+verificati nel proprio scenario PAL 16:10.
+La precedente `o6`, con Space `6b78af40…`, ha una revisione nativa positiva nel
+proprio scenario. `o5` resta una prova storica senza accettazione visiva.
+Le prove funzionali, parziali e fallite sono elencate sotto. Nessuna di queste
 istruzioni descrive una sostituzione dell'installazione abituale dell'utente.
 
 ## Requisiti e identità
@@ -17,7 +20,12 @@ compatibile già caricato; la sola API osservativa del garage non concede
 il diritto d'ingresso. Il supporto alle destinazioni aggiunte non è implicito
 nel runtime ufficiale OpenRAC 0.10.0.
 L'header osservativo del provider Garage v1, con snapshot da 176 byte, rimane
-invariato. È un contratto distinto dall'API pubblica Space Voyages v1.
+invariato. La progressione canonica usa una C API propria: v2 da 96 byte oppure
+v1 da 80 byte per i provider precedenti. Entrambe sono distinte dall'API
+pubblica Space Voyages v1 e non aggiungono comandi di viaggio o scrittura dei
+progressi. La candidata del provider con ripresa persistente richiede il
+runtime isolato SDK1.15-02; le sue prove native non sono attribuite al vecchio
+provider SDK1.14.
 
 | Identità | Programma nativo | Risoluzione |
 | --- | --- | --- |
@@ -39,6 +47,8 @@ Prima della coordinata finale 18, Casa è selezionabile soltanto quando:
 
 - il provider PAL ha fornito uno snapshot `READY` valido;
 - versione, mondo, regione, generazione e revisione dello snapshot sono coerenti;
+- il nuovo export di campagna ha fornito un checkpoint canonico PAL `READY`
+  valido per la generazione corrente, anche se la partenza non è da Casa;
 - il registro SDK 1.14 risolve `veldin-casa` come destinazione aggiunta sul
   programma 18, con record e handle validi.
 
@@ -48,9 +58,28 @@ sblocco 18, il marker conduce al finale della campagna. Rimane valida anche
 la regola generale di ritorno alla propria origine di campagna: riconoscerla
 non assegna la sua coordinata.
 
+La C API canonica, descritta in
+[API.md](API.md#progressione-canonica-del-provider-pal), copia soltanto coordinate
+e visite del checkpoint canonico validato. Non usa la RAM del mondo aggiunto.
+Il loader preferisce `veldin_garage_query_campaign_v2`; interroga la v1 soltanto
+se il nuovo export è assente. Errori, dati non validi o `UNREADY` della v2
+mantengono Casa indisponibile, senza aggirare il controllo con la v1.
+`CampaignProgress` verifica ABI, regione, generazioni, revisione e valori;
+`coordinates[19]` contiene 0/1, mentre `visits[19]` conserva i byte nativi.
+La fonte e la revisione della cattura possono restare ferme mentre avanza
+la generazione del mondo caricato. Un flag temporaneo 18 a Casa non concede
+lo sblocco finale. La v2 distingue esplicitamente `LIVE` da `PERSISTED`: una
+ripresa persistente conserva `source_generation=0`, una revisione durevole del
+profilo e la generazione reale del mondo corrente. Il consumer non inventa
+una precedente cattura nel processo appena avviato.
+
 `READY` descrive una flotta verificata; non significa da solo che il mondo
 attualmente caricato sia Casa. Per una partenza da Casa servono anche
-`ACTIVE` e l'identità logica corrente confermata dall'host. Slot di attori,
+`ACTIVE`, campagna canonica `READY+ACTIVE` della stessa generazione e l'identità
+logica corrente confermata dall'host. La Session legge coordinate e visite
+soltanto da questa copia quando l'origine è Casa: **nessun fallback alla RAM**
+del template 18. Nei normali mondi di campagna mantiene le letture native.
+Slot di attori,
 classe visibile e programma 18 non vengono usati come identità persistenti.
 Se il provider non è idoneo, cambia generazione o contraddice la nave fisica,
 la mod conserva il viaggio nativo invece di inventare uno stato compatibile.
@@ -59,6 +88,8 @@ attende durante la sequenza e ripete la verifica al vero handoff, prima di
 `begin_departure` e del bypass del menu. Origine logica, generazioni, identità
 della nave e profilo visuale devono ancora coincidere. Una classe 531 osservata
 non viene mai interpretata come proprietà, selezione Green o consenso Original.
+Un provider precedente privo del nuovo export conserva i voli ordinari di
+campagna; Casa non viene resa disponibile tramite il bypass della mod.
 
 ## Navi e responsabilità
 
@@ -117,6 +148,9 @@ identità registrate, contesto, ticket e token SDK 1.14 senza conoscere Veldin.
 `garage_destination_adapter` contiene la policy specifica; `DestinationClient`
 è la facciata per il catalogo attuale. La distinzione e i requisiti per nuovi
 pianeti sono documentati in [CUSTOM_DESTINATIONS.md](CUSTOM_DESTINATIONS.md).
+`CampaignProgress` è un osservatore distinto dalla flotta: il loader risolve
+il suo export opzionale dalla medesima DLL trattenuta e invalida entrambi
+gli osservatori prima di rilasciarla. La policy di campagna non entra nel gateway.
 
 Il client acquisisce un ticket prima della partenza nativa, catturando
 origine, generazione nativa, generazione del registro e nonce diverso da zero.
@@ -129,6 +163,9 @@ un secondo decollo. Il contratto di rollback preserva l'origine logica,
 compreso il Veldin notturno, ed è coperto dai test CPU. La cancellazione
 nativa da Casa richiede la propria ricevuta: il solo programma 18 non ne
 dimostra l'identità.
+Il provider 35 ha superato la propria prova nativa di annullamento e nuovo
+imbarco (`qa-native-36-presentation-cancel`); quel percorso non usa la build
+Space `a891d74d…` e non certifica la cancellazione della sua scena transitoria.
 
 ## API pubblica e compatibilità
 
@@ -147,44 +184,127 @@ campagna per compensare un provider assente.
 
 ## Prove e limiti attuali
 
-Il build del controllo attore del mondo supera **39/39 suite CPU**, senza warning
-di compilazione. Log e JUnit sono rispettivamente
-`work/space-original-crew-audit-081/final-world-actor-ctest.log` e
-`work/build-space-voyages-081-final/final-world-actor-081.xml`.
-Le precedenti ricevute 36/36 e 37/37 conservano i propri moduli e scenari.
+La candidata di rifinitura supera **41/41 suite CPU**, senza warning della
+build, in `work/build-space-voyages-084-polish`; include il consumer canonico
+v2. La precedente build d'ingresso supera 40/40. I suoi log e JUnit sono in
+`work/build-space-voyages-083-entry/build.log`, `ctest.log` e
+`entry-tests.xml`. La precedente build canonica 082 mantiene il proprio
+40/40 in `work/build-space-voyages-082-canonical`. Il controllo attore resta
+a 39/39 nella
+ricevuta `work/space-original-crew-audit-081/final-world-actor-ctest.log`;
+anche le ricevute 36/36 e 37/37 conservano i propri moduli e scenari.
 
 Le prove rimangono separate per ciò che osservano:
 
 | Prova | Risultato e limite |
 | --- | --- |
-| Suite CPU integrate | 39/39; identità, gateway, Session, risorse e renderer con backend simulato |
+| Suite CPU integrate correnti | 41/41; adapter canonici v1/v2 e Session con RAM Casa 18=1, checkpoint 18=0, readiness tardiva e rifiuto dei dati vecchi |
+| Adapter canonico separato | 35.001 controlli; array, byte visite, generazioni, revisioni e lifecycle, senza gioco |
+| Adapter canonico v2 separato | 49.918 controlli; provenienza persistente/live, revisione durevole, preferenza v2 e lifecycle, senza prova di salvataggio nel gioco |
 | Gateway generico | 257 identità custom, comprese più destinazioni sullo stesso template; non è scoperta automatica dei pianeti |
 | Importer cockpit e reader | 9 test Python e 2 suite C++; pose, ruoli, bounds e chrome verificati, senza avvio del gioco |
 | Cattura nativa Original, tick 464 | Attori cinematici vivi 0/10 e modello 2047 con 31 joint; non è un viaggio Original nello spazio |
 | Stock Batalia → spazio → Rilgar | PAL e NTSC-U completati con modulo `b8b54d98…` e pack 06, senza provider Garage |
 | Prima prova Purple con Garage | Tre viaggi registrati in `stock-purple-roundtrip-02`, con ritorno logico a `veldin-casa`; sky bianco e progressione finale non osservata |
 | Purple con Garage, nuova prova `p4` | Tre scene e arrivi 18 → 2 → 18, ultimo mondo logico `veldin-casa`; sky corretto nelle catture esaminate, exit 0 e 488 input immutati. La coordinata finale 18 non è osservata a fine prova |
+| Original e progressione canonica `o5` | Quattro voli con mete 18 → 18 → 2 → 18, cinque Ground, exit 0 e 492 input immutati; consumo canonico e ritorno alla stessa Casa verificati. Resa visiva non accettata |
+| Original con provider 35, `o6` | Quattro voli e revisione visiva nativa PASS nel campione esaminato, Space `6b78af40…`/Gate09; non certifica la build d'ingresso successiva |
+| Ingresso Original completo, `o7` | Space `a891d74d…`/Gate11, quattro voli in 20.000 frame, exit 0 e 492 input immutati; funzionalità, progressione canonica e revisione di 31 PNG PASS |
+| Annullamento provider, native36 | PASS per cancellazione/imbarco/andata/ritorno Original nel proprio scenario; non è il percorso lease di Space `a891d74d…` |
+| Annullamento Space, `cl1` | PASS nativo con Gate11: cancellazione della scena2, ritorno alla stessa Casa logica e nuovo imbarco, progressione canonica conservata |
+| Pausa/ripresa, `pa1` | PASS nativo con Gate11: overlay pausa, pose e cursori audio fermi, ripresa e tre viaggi |
+| Prompt, `pr2`/`pr43` | Leggibile dopo quattro scene e in 4:3 con blend sottrattivo ereditato; campioni e binari propri |
 | Tentativo Original `o2` | Il controllo attore/controller rifiuta il volo Original e conserva il viaggio nativo; exit 0 non rende positiva la prova |
 | Tentativo Original `o3` | Crash registrato nel companion, exit 3; prova fallita |
 | Tentativo `g4` | Timeout del secondo imbarco del helper QA; nessuna prova completa del giro richiesto |
+| Diagnostica `ab1` | Variante isolata con early skip Original disattivato; crash 7FFF, exit 3. Non è il codice prodotto né una prova positiva |
 
 I log delle prove native parziali sono in
 `work/space-garage-joint-qa-081/runs/stock-purple-roundtrip-02` e
 `work/sj/r/o2`, `o3`, `g4`. La nuova prova Purple è in `work/sj/r/p4`,
 con modulo `cd86a1b2…`, provider `9bd5bbfd…`, pack `07-final` e budget
-di 18.000 frame in 16:9. Il fix successivo distingue attore 2047 e
-controller 531 nei test CPU; non viene presentato qui come successo nativo
-Original senza una nuova prova positiva. Restano da chiudere il giro completo
-Original, la cancellazione della lease da Casa, le transizioni delle altre
-navi e la verifica finale dei progressi. Il giro Purple non sostituisce
-queste prove.
+di 18.000 frame in 16:9. Le prove precedenti non vengono rinominate con gli
+hash della build attuale e i tentativi falliti non sono nascosti.
 
 Un'osservazione successiva (`g5`) vede il flag grezzo 18 temporaneamente a 1
 dentro Casa e di nuovo a 0 tornando al pianeta 2 di campagna. Questo non prova
-una modifica persistente del salvataggio; evidenzia però che la selezione della
-rotta finale deve usare l'autorità di progressione di campagna, senza dedurla
-dal solo flag grezzo mentre è montata Casa. La correzione e la relativa prova
-di instradamento restano aperte.
+una modifica persistente del salvataggio. La correzione successiva usa lo
+snapshot canonico e la prova `o5` ne chiude l'instradamento nello scenario
+PAL provato: tutti i cinque Ground mantengono coordinata e visita canonica
+18 a 0; i valori RAM locali sono 0, 1, 1, 0, 1. Il secondo volo torna realmente
+alla stessa destinazione `ADDED` `veldin-casa`, con nuova generazione di carico,
+invece di selezionare il finale di campagna.
+
+La ricevuta è
+`work/space-native-joint-verification-081/o5-functional-canonical-pre-animation-fix.json`.
+Registra `functional_pass=true`, ma `native_joint_pass=false` e `passed=false`:
+il verdetto funzionale non sostituisce la revisione visuale. Il budget è
+20.000 frame, con i quattro ingressi via Triangolo, bypass della mappa nativa
+e atterraggi originali conclusi. Il primo volo usa Purple; dopo la scelta
+Original a Casa i tre successivi mantengono `ship_original` e controller 531.
+
+Il Gate esatto è
+`work/space-garage-joint-qa-081/gate-ready-final-06-canonical.json`:
+
+| Componente della prova `o5` | SHA-256 |
+| --- | --- |
+| Runtime SDK 1.14-02 | `fa0c4eacc9a0a8ee9ecf2619597a2c915334b68e94ea185d6105ce09a1682e5f` |
+| Space canonica | `6b78af409181534cbcd642bcc1e2ca428b40bef06c92e9098a39c1fa0b36068e` |
+| Provider, test 34 | `e63ee80dd01dbd16e99486defc6ba2a458946786365bb2c732ab0e3704965e8a` |
+| Asset Space `07-final`, albero | `5c53002a5be809933a8fb7517bbd4c4d1bd44acf6f882965f9467f261d6cf908` |
+| Risorse provider `resources-02`, albero | `d0743b3104f50adfe53ff771e281d6a93a97f5f98acb804bd76066e0053e2f9c` |
+
+Il sorgente riproducibile del provider è
+`work/veldin-home-local/garage/sourcebundle-stage-34`; il suo package è
+`work/veldin-home-local/garage/build-campaign-resume-api-114/package/veldin_garage_preview`.
+Il Gate conserva anche gli altri pin delle fixture e delle risorse. È un
+candidato privato, non una consegna finale.
+
+### Provider 35 e nuova presentazione d'ingresso
+
+La revisione di `o6` è ora completata in
+`work/space-original-visual-audit-081-o6/native-joint-verification.json`:
+`native_joint_pass=true` per Space `6b78af40…`, provider 35 `9fbd05db…` e Gate09.
+Il verdetto riguarda i campioni PNG PAL 1280×800 effettivamente esaminati;
+non è un video continuo, una certificazione di ogni collisione delle mesh o
+di tutte le navi. L'ingresso ai tick 103–242 era ancora tagliato in quei byte.
+I limiti sono conservati nella sua `visual-review.json`.
+
+Il confronto diagnostico `ab3` su 16 PNG ha motivato il mantenimento della
+salita originale. La modifica prodotto usa `EntryPresentation` nel profilo
+nave: Original sceglie `PreserveEntry` per i tick 103–242; le tre stock
+rimangono `OmitConsole`. Il termine al tick 464, con esclusione del cruscotto
+terminale e del flash successivo, non cambia. Non sono modificate fisica,
+progressione, risorse o API.
+
+La nuova DLL è
+`a891d74dd9ff066b4630c8b4842efaab7ecad183c6c4396640b9fe88ac574bc8`,
+in `work/build-space-voyages-083-entry/package/space_voyages`. Il Gate11 è
+`work/space-garage-joint-qa-081/gate-ready-final-11-complete-entry.json`, SHA-256
+`8cf5c9e7f37492e76efa1c69508df0d548a3651d5dbbe30dfccfd88205929632`.
+Provider 35, runtime `fa0c4eac…` e gli altri pin conservano i propri hash.
+La fonte del provider è la copia congelata `presentation35`, non
+`sourcebundle-stage-34`.
+
+`work/space-native-joint-verification-081/o7-functional-complete-entry.json`
+registra i quattro voli 18 → 18 → 2 → 18 conclusi in 20.000 frame, exit 0,
+492 input immutati e progressione canonica verificata. La distinta revisione
+visiva di 31 PNG è positiva; il verificatore v5 combina i due esiti in
+`work/space-original-visual-audit-081-o7/native-joint-verification.json`, SHA-256
+`3f534dbe378d412b9031bba3bef7e1450286c153635571ad4ca732aa312a6dba`.
+Il suo `native_joint_pass=true` riguarda questa fixture/Gate e i campioni
+PAL 1280×800; non certifica video continuo o tutte le collisioni. La revisione
+di `o6` mantiene il proprio binario e la propria ricevuta.
+
+La prova provider36 è
+`work/veldin-home-local/garage/qa-native-36-presentation-cancel/diagnostics/presentation-cancel-final-review.json`,
+SHA-256 `aef5f0cd31c7a45792b888fac934c986ccc41910f2de53c95f70ed1c2396483b`.
+È positiva per il proprio percorso nativo; resta distinta dalla successiva
+prova `cl1` della lease Space, con ricevuta
+`work/space-final-pal-matrix-083/cl1-native-final.json`. Navi, proporzioni e
+mod mantengono i rispettivi scenari nella matrice riportata in VALIDATION.
+Nessun ZIP o nuova pubblicazione viene finalizzato da questo bugfix.
+Le prove `o5` e `ab1` conservano i rispettivi fallimenti/limiti storici.
 
 Il pacchetto cockpit e la sua provenienza sono verificati in
 `work/space-original-crew-audit-081/final-verification.json`. La cattura nativa

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "asteroid_field.hpp"
+#include "asteroid_hit_flash.hpp"
 #include "flight.hpp"
 #include "ship_identity.hpp"
 #include <array>
@@ -56,6 +57,7 @@ public:
     void set_world(const std::vector<Asteroid>&,const Destination*,std::size_t);
     void reset(int native_ship_class=531)noexcept;
     void reset(ShipIdentity)noexcept;
+    void select_ship(ShipIdentity)noexcept;
     void clear_projectiles()noexcept;
     void step(const FlightState& ship,bool fire,double scene_seconds=-1.)noexcept;
     const std::array<SpaceProjectile,projectile_capacity>& projectiles()const noexcept{return projectiles_;}
@@ -67,6 +69,7 @@ public:
     // Exact continuous contact time, or-1 while alive. Presentation can defer
     // disappearance until its interpolated clock reaches the physical hit.
     const std::vector<double>& destroyed_seconds()const noexcept{return destroyed_seconds_;}
+    const std::vector<AsteroidHitFlash>& hit_flashes()const noexcept{return hit_flashes_;}
     const std::vector<std::uint8_t>& asteroid_hp()const noexcept{return hp_;}
     std::uint64_t revision()const noexcept{return revision_;}
     std::uint64_t projectile_revision()const noexcept{return projectile_revision_;}
@@ -82,6 +85,7 @@ private:
     std::size_t planet_count_{};
     std::vector<std::uint8_t> alive_,hp_;
     std::vector<double> destroyed_seconds_;
+    std::vector<AsteroidHitFlash> hit_flashes_;
     AsteroidQueryScratch scratch_;
     std::vector<AsteroidSweepHit> hits_;
     std::array<SpaceProjectile,projectile_capacity> projectiles_{};

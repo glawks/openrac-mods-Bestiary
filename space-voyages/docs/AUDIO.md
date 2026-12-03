@@ -1,4 +1,88 @@
-# Audio della scena spaziale — 0.6
+# Audio della scena spaziale
+
+## Rifinitura nativa della distanza — pack 08
+
+Il routing resta quello ordinario: musica nel gruppo Musica, motore/turbo e
+cue nel gruppo Effetti. Non vengono aggiunti cursori, normalizzazione PCM,
+ducking o player esterni. La vecchia attenuazione extra della musica 0,4 è
+già stata rimossa dal pack 05; 07-final ne conserva i 13 gain/pitch unitari e
+gli stessi PCM. Il rapporto percepito sul dispositivo rimane una verifica
+distinta dai contatori del mixer.
+
+Il precedente cue `rock_destroyed` suonava al livello near anche a distanza.
+Il pack 08 aggiunge soltanto la definizione originale Gemlik classe 1412,
+slot locale 0, banco 280:
+
+```text
+distance rock_destroyed 0 100 1843 0 2 127 127
+```
+
+Il record opzionale, in `audio.tsv` formato 1, contiene ruolo, distanza near,
+distanza far, richiesta near, richiesta far, flag SDef, volume banco e volume
+tono. I vecchi pack privi del record conservano il comportamento precedente.
+I nuovi record richiedono una build che li riconosca; la DLL `a891…` resta
+congelata con il suo pack 07 e con le proprie prove.
+
+`SceneAudioDistance` mantiene i dati di origine. Il calcolo segue la richiesta
+nativa con troncamento intero; il bit 0 dei flag seleziona la curva quadratica.
+Sotto richiesta 32 il gioco non alloca la voce. Il gain applicato al PCM già
+renderizzato a near è il rapporto fra i registri vocali finali 989snd, compresi
+clamp del banco e volume del tono; non il semplice rapporto fra richieste.
+I normali master Musica/Effetti vengono applicati separatamente dal runtime.
+
+Per il suono 280 il gain vale 1 a distanza 32, circa 0,805739 a 50, 0,125519 a
+80 e 0 a 100. Il suono d'impatto 186 mantiene invece richiesta far 1638: il
+clamp nativo conserva il livello pieno. Non gli viene inventato un fade.
+Il pack 08 introduce soltanto il record di distruzione, senza nuovi suoni.
+
+`SceneAudioFrame::listener_position` arriva dalla camera di presentazione al
+tick nativo. I cue usano la posizione reale dell'evento; per gli spari è
+disponibile la posizione di nascita del proiettile. Con metadata spaziale e
+listener/emettitore assente o non finito, il cue viene saltato e incrementa
+`skipped_spatial_cues`, senza ripiegare improvvisamente sul volume 1. Un cue
+legittimamente fuori portata è silenzioso e non è classificato come errore.
+Gli ID vengono comunque consumati una sola volta, anche se più eventi
+arrivano nello stesso tick. Pool, gruppi e ciclo di vita restano invariati.
+
+Il parser rifiuta duplicati, record senza clip, ruoli di loop, dati non finiti,
+near/far non ordinati e valori fuori contratto. Distanze ammesse: 0–1.000.000;
+richiesta near 32–65.535, far 0–near; flag SDef a 8 bit, banco/tono 0–127 con
+registro near non nullo. La curva quadratica richiede anche un denominatore
+float valido. Musica ed effetti non vengono rimappati o ricampionati.
+
+La derivazione crea una nuova cartella e modifica soltanto `audio.tsv`, la
+provenienza audio/generale e l'inventario. PCM, loop, mesh e texture rimangono
+byte identici al relativo 07-final regionale:
+
+```powershell
+python tools/audio_assets.py --distance-from "<PAL-flightfx-07-final>" --out "<PAL-flightfx-08-nuovo>"
+python tools/audio_assets.py --verify "<PAL-flightfx-08-nuovo>"
+```
+
+La verifica riconosce le estensioni Original 06/07 come aggiunte: conserva
+esattamente i vecchi asset e ammette soltanto le parti dichiarate nei due
+manifest di provenienza. Il pack 08 vincola inoltre il proprio parent tramite
+hash e confronta tutti i payload. L'append del nuovo record conserva i byte
+del manifest precedente, comprese le terminazioni LF/CRLF.
+
+La build CPU mirata passa con `/W4 /WX /fp:precise`: 88 controlli del
+controller audio, 139 del lettore e 75 cataloghi malformati rifiutati, 11 test
+Python e lettura C++ di entrambi i nuovi pack regionali. La ricevuta locale
+`work/space-audio-current-audit-083/native-audio-distance-08.json` registra i
+tree hash, i quattro soli file modificati e gli otto PCM unici immutati.
+Queste prove non sostituiscono il test nativo del nuovo cue: servirà la
+nuova build integrata con pack 08, distinta dalla DLL `a891…`.
+
+Le fonti del mixer e dell'aritmetica sono quelle congelate per il runtime
+SDK 1.14-02 `fa0c4eac…`, non il checkout SDK 1.15 in lavorazione. Il suo mixer
+PCM ha SHA-256 `a406f587…`, identico alla fonte del confronto CPU 04/05.
+Il test reale `p084p2` con DLL `a891…`/pack 07 registra musica 1, motore 1,
+turbo 4, 13 clip, 2.572.577 frame PCM non nulli, peak pre-globale 0,539520 e
+zero cue scartati. È mix realtime del gioco, non una nuova cattura WASAPI;
+non contiene spari o impatti e non prova ancora il cue modificato del pack 08.
+Le precedenti catture di endpoint mantengono le proprie DLL e ricevute.
+
+## Base e prove storiche della 0.6
 
 La colonna sonora e gli effetti del pack locale provengono dal combattimento
 originale di Gemlik. Motore, turbo, laser, impatti e distruzioni conservano

@@ -143,7 +143,7 @@ bool VoyageController::begin(DestinationRoute origin_route,const std::array<bool
     const Vec3 preferred=toward?unit(toward->position-from->position):unit(-from->position);
     Vec3 start{},facing{};if(!departure_pose(*from,preferred,start,facing))return false;
     flight_.reset(start,yaw_of(facing),pitch_of(facing));
-    ship_identity_=identity;combat_.reset(identity);
+    boarded_ship_=identity;ship_identity_=identity;combat_.reset(identity);
     respawn_position_=start;respawn_yaw_=yaw_of(facing);respawn_pitch_=pitch_of(facing);
     ship_damage_.reset();asteroid_impact_={};destruction_frame_acknowledged_=false;
     scene_seconds_=0;if(asteroid_contacts_)asteroid_contacts_->reset();update_asteroid_visual();
@@ -154,6 +154,16 @@ bool VoyageController::begin(DestinationRoute origin_route,const std::array<bool
 bool VoyageController::begin_space_entry(){
     if(phase_!=Phase::Departure||entry_active_)return false;
     entry_active_=true;entry_time_=0;accumulator_=0;return true;
+}
+bool VoyageController::select_ship(ShipIdentity selected)noexcept {
+    if(phase_!=Phase::FreeFlight||ship_damage_.state().destroyed||!ship_profile(selected))return false;
+    ship_identity_=selected;
+    combat_.select_ship(selected);
+    return true;
+}
+bool VoyageController::restore_departure_ship(ShipIdentity selected)noexcept {
+    if(phase_!=Phase::Departure||entry_time_!=0||flight_.state().ticks!=0||!ship_profile(selected))return false;
+    ship_identity_=selected;combat_.select_ship(selected);return true;
 }
 bool VoyageController::departure_complete(){
     if(phase_!=Phase::Departure)return false;entry_active_=false;entry_time_=space_entry_duration;phase_=Phase::FreeFlight;

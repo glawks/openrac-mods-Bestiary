@@ -36,13 +36,19 @@ public:
   openrac_veldin_garage_query_v1_fn query{};
   static_assert(sizeof query==sizeof symbol,"Windows export pointer size");
   std::memcpy(&query,&symbol,sizeof query);
-  // This is optional and independent from the unchanged fleet export. Older
-  // providers keep stock travel but cannot authorize a Home progress bypass.
-  const auto campaign_symbol=GetProcAddress(retained,campaign_query_export);
+  // Resolve from the retained provider only. V2 presence selects that ABI
+  // for the binding lifetime; only its absence permits legacy V1.
+  const auto campaign_v2_symbol=GetProcAddress(retained,campaign_query_v2_export);
+  veldin_garage_query_campaign_v2_fn campaign_v2_query{};
+  static_assert(sizeof campaign_v2_query==sizeof campaign_v2_symbol,"Windows campaign v2 export pointer size");
+  std::memcpy(&campaign_v2_query,&campaign_v2_symbol,sizeof campaign_v2_query);
   veldin_garage_query_campaign_v1_fn campaign_query{};
-  static_assert(sizeof campaign_query==sizeof campaign_symbol,"Windows campaign export pointer size");
-  std::memcpy(&campaign_query,&campaign_symbol,sizeof campaign_query);
-  module_=retained;observer_.bind(query);campaign_.bind(campaign_query);return true;
+  if(!campaign_v2_symbol){
+   const auto campaign_symbol=GetProcAddress(retained,campaign_query_export);
+   static_assert(sizeof campaign_query==sizeof campaign_symbol,"Windows campaign export pointer size");
+   std::memcpy(&campaign_query,&campaign_symbol,sizeof campaign_query);
+  }
+  module_=retained;observer_.bind(query);campaign_.bind(campaign_query,campaign_v2_query);return true;
 #else
   // The provider currently supports the reviewed Windows PAL runtime only.
   observer_.unbind();campaign_.unbind();

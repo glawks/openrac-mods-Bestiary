@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <openrac/openrac_mod.h>
+#include "client_api.hpp"
 #include "renderer.hpp"
 #include "space_voyages_api.h"
 #include "diagnostic_pilot.hpp"
@@ -13,12 +13,19 @@
 #include "destination_client.hpp"
 #include "garage_provider.hpp"
 #include "ship_identity.hpp"
+#include "ship_registry.hpp"
+#include "native_ship_menus.hpp"
+#include "sdk_services.hpp"
+#include "ship_preference.hpp"
+#include "asset_preparation.hpp"
+#include "asset_inventory.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <chrono>
 #include <cstdlib>
@@ -50,14 +57,41 @@ std::filesystem::path library_assets(){
 #endif
 }
 struct Listener {space_voyages_listener_v1 fn{};void* user{};unsigned token{};};
+SceneAssets locally_prepared_assets(const ClientApi* api,openrac_mod* mod,const disc::Binding& binding){
+ const SdkServices sdk(api,mod);
+ AssetPreparationRequest request;
+ const char* configured=api->setting_string(mod,"assets_directory");
+ if(configured&&configured[0])request.configured_assets=std::filesystem::u8path(configured);
+ request.bundled_assets=library_assets();request.region=binding.version;
+ if(api->data_dir){const char* path=api->data_dir(mod);if(path&&path[0])request.cache_root=std::filesystem::u8path(path)/"scene-assets";}
+ std::array<char,32768> game_directory{};
+ if(sdk.game_data_dir("rac1",game_directory.data(),unsigned(game_directory.size()))>0)
+  request.game_data=std::filesystem::u8path(game_directory.data());
+ const auto arguments=process_arguments();
+ if(request.game_data.empty())request.game_data=command_line_path(arguments,"--data");
+ request.exported_levels=command_line_path(arguments,"--levels");
+ request.helper=request.bundled_assets.parent_path()/"tools/windows-x86_64/space-voyages-assets.exe";
+ api->log(mod,OPENRAC_LOG_INFO,"Resolving scene resources from this PC's original game data; first preparation may take a few minutes");
+ std::optional<SceneAssets> validated;
+ prepare_assets(request,run_asset_preparation,[&](const std::filesystem::path& root,bool generated){
+  if(generated&&!verify_asset_inventory(root))return false;
+  try{validated=SceneAssets::read(root);return true;}
+  catch(const std::bad_alloc&){throw;}
+  catch(const std::exception&){return false;}
+ });
+ // Move the validated payload into Session: no second parse or duplicate asset
+ // allocation after the cache/format/integrity checks have already succeeded.
+ return std::move(validated.value());
+}
 struct Session {
- const openrac_api* api;openrac_mod* mod;const disc::Binding& binding;SceneAssets assets;SceneRenderer renderer;
+ const ClientApi* api;openrac_mod* mod;const disc::Binding& binding;SceneAssets assets;SceneRenderer renderer;
  VoyageController voyage;DestinationClient destination;GarageProvider garage;
+ SdkServices sdk;ShipPreference preference;
  std::array<Listener,16> listeners{};unsigned next_token=1;
  SceneAudioSdk audio_sdk;SceneAudio audio;bool audio_enabled{},audio_started{};
  DiagnosticPilot diagnostics;
  DiagnosticSceneControl diagnostic_scene;
- bool armed{},in_scene{},paused{},last_start{},trace{},direct_vertical{},engine_flames{},preparing_departure{},preserving_ship{},timing_fallback_logged{},fade_fallback_logged{};int origin=-1,ship=531;
+ bool armed{},in_scene{},paused{},trace{},direct_vertical{},engine_flames{},preparing_departure{},preserving_ship{},timing_fallback_logged{},fade_fallback_logged{};int origin=-1,ship=531;
  bool boarding_exterior_sought{},boarding_tail_finished{};
  unsigned frames{},scene_ticks{};int entered=-1;std::string error;
  std::chrono::steady_clock::time_point previous_tick{};
@@ -67,13 +101,26 @@ struct Session {
  ShipDamageState previous_damage{};
  Phase previous_visual_phase=Phase::Ground;
  bool arrival_presented{};
+ bool map_available{},map_requested{},map_backdrop_presented{},map_open{},last_select{};
+ std::uint16_t resume_buttons{},last_scene_buttons{};
+ ShipPauseMenu ship_menu;
+ ShipRegistry ship_registry;
+ std::uint32_t custom_ship_token{};
+ enum class ShipPage {Closed, Boarding, Flight};
+ ShipPage ship_page{};
+ int ship_page_id=-1;
+ bool native_menu_running{},ship_page_requested{},ship_page_ready{},ship_page_back{},ship_page_depart{};
+ std::array<ShipIdentity,ship_profiles.size()+ShipRegistry::capacity> ship_page_choices{};
+ std::array<std::uint32_t,ship_profiles.size()+ShipRegistry::capacity> ship_page_tokens{};
+ unsigned ship_page_count{};
+ int waypoint=-1;
  int last_prompt_candidate=-2;Phase last_prompt_phase=Phase::Ground;
  bool diagnostic_subtractive_blend{};
  ShipIdentity identity=ShipIdentity::Green;
  bool awaiting_fleet{};int awaiting_fleet_origin=-1;
  DestinationRoute entered_route{};bool native_only_departure{};int native_only_origin=-1;
  DestinationRoute progress_origin{};
- explicit Session(const openrac_api* a,openrac_mod* m,const disc::Binding& selected,SceneAssets data):api(a),mod(m),binding(selected),assets(std::move(data)),renderer(assets),voyage(assets.full_galaxy?galaxy_catalog().data():prototype_catalog().data(),assets.full_galaxy?galaxy_catalog().size():prototype_catalog().size()),destination(a,m),garage(!std::strcmp(selected.version,"pal")?GarageRegion::Pal:GarageRegion::Ntsc){
+ explicit Session(const ClientApi* a,openrac_mod* m,const disc::Binding& selected,SceneAssets data):api(a),mod(m),binding(selected),assets(std::move(data)),renderer(assets),voyage(assets.full_galaxy?galaxy_catalog().data():prototype_catalog().data(),assets.full_galaxy?galaxy_catalog().size():prototype_catalog().size()),destination(a,m),garage(!std::strcmp(selected.version,"pal")?GarageRegion::Pal:GarageRegion::Ntsc),sdk(a,m){
   trace=api->setting_bool(mod,"trace")!=0;direct_vertical=api->setting_bool(mod,"direct_vertical")!=0;
   diagnostic_scene=DiagnosticSceneControl::from_environment(trace);
 #ifdef _WIN32
@@ -171,12 +218,188 @@ struct Session {
      (!assets.original_ship.available||!assets.original_ship.cockpit_available))return nullptr;
   return profile;
  }
+ ShipMask owned_ships()const{
+  // An active garage service owns both its persistent selection and the
+  // ground actors. The read-only bridge cannot change that selection here.
+  if(garage.bound())return ship_bit(identity);
+  const auto flags=address(binding.coordinates);
+  const auto items=address(binding.special_items);
+  const auto owned=campaign_ship_mask(voyage.boarded_ship(),read<std::uint8_t>(flags+3)!=0,
+      read<std::uint8_t>(flags+8)!=0,read<std::uint8_t>(items+0x2a)!=0,
+      read<std::uint8_t>(flags+14)!=0,read<std::uint8_t>(items+0x66)!=0);
+  auto available=ship_bit(identity);
+  for(const auto& profile:ship_profiles)
+   if((owned&ship_bit(profile.identity))&&renderer.supports_ship(profile.identity))
+    available|=ship_bit(profile.identity);
+  return available;
+ }
+ ShipMask selectable_ships()const{
+  return voyage.phase()==Phase::FreeFlight&&!voyage.ship_damage().destroyed?owned_ships():0;
+ }
+ void load_preference(){
+  preference.reset();if(!sdk.save_data_supported())return;
+  ShipPreference::Bytes bytes{};const int size=sdk.read_save(bytes.data(),std::uint32_t(bytes.size()));
+  if(size<0){preference.read(nullptr,1);log("Ship preference could not be read; preserving its saved data");}
+  else if(!preference.read(bytes.data(),std::size_t(size)))log("Ship preference unavailable or newer than this mod; native ownership retained");
+ }
+ void save_preference(){
+  if(sdk.save_data_supported()&&preference.writable()){
+   const auto bytes=preference.bytes();
+   if(!sdk.write_save(bytes.data(),std::uint32_t(bytes.size())))log("Could not update the official per-save ship preference");
+  }
+ }
+ HudLanguage language()const{return sdk.language(hud_language_from_game(read<int>(address(binding.game_language))));}
+ void select_ship(ShipIdentity selected){
+  if(ship_registry.in_callback()||!(selectable_ships()&ship_bit(selected))||
+     (selected==identity&&!custom_ship_token)||(selected!=identity&&!voyage.select_ship(selected)))return;
+  const auto* previous=ship_registry.find(custom_ship_token);
+  custom_ship_token=0;
+  identity=selected;
+  ship=ship_profile(selected)->native_carrier_class;
+  preference.select(selected,owned_ships());save_preference();
+  if(previous)ship_registry.notify(*previous,SPACE_VOYAGES_SHIP_DESELECTED,ship_context());
+  if(trace){
+   char message[96];std::snprintf(message,sizeof message,"Pause selected ship: carrier=%d",ship);log(message);
+  }
+ }
+ space_voyages_ship_context_v1 ship_context()const{
+  return {sizeof(space_voyages_ship_context_v1),unsigned(voyage.phase()),owned_ships(),unsigned(identity),custom_ship_token,voyage.origin(),voyage.target_level()};
+ }
+ bool ship_registry_busy()const{
+  return in_scene||armed||native_menu_running||preparing_departure||preserving_ship||map_open||
+      ship_page_requested||renderer.initialized()||voyage.phase()!=Phase::Ground;
+ }
+ int select_custom_ship(std::uint32_t token){
+  if(ship_registry.in_callback())return SPACE_VOYAGES_SHIP_BUSY;
+  if(voyage.phase()!=Phase::FreeFlight||voyage.ship_damage().destroyed)return SPACE_VOYAGES_SHIP_UNAVAILABLE;
+  if(!token){select_ship(identity);return SPACE_VOYAGES_SHIP_OK;}
+  const auto* selected=ship_registry.find(token);if(!selected)return SPACE_VOYAGES_SHIP_NOT_FOUND;
+  if(!renderer.supports_ship(selected->base)||!ship_registry.allowed(*selected,ship_context()))return SPACE_VOYAGES_SHIP_UNAVAILABLE;
+  if(custom_ship_token==token)return SPACE_VOYAGES_SHIP_OK;
+  if(!ship_registry.accept(*selected,ship_context()))return SPACE_VOYAGES_SHIP_UNAVAILABLE;
+  if(selected->base!=identity&&!voyage.select_ship(selected->base))return SPACE_VOYAGES_SHIP_UNAVAILABLE;
+  const auto* previous=ship_registry.find(custom_ship_token);
+  identity=selected->base;ship=ship_profile(identity)->native_carrier_class;custom_ship_token=token;
+  // Only the canonical preference belongs in the existing save-data ABI.
+  // Providers can persist their own stable ID and restore it during freeflight.
+  preference.select(identity,owned_ships());save_preference();
+  const auto context=ship_context();
+  if(previous)ship_registry.notify(*previous,SPACE_VOYAGES_SHIP_DESELECTED,context);
+  ship_registry.notify(*selected,SPACE_VOYAGES_SHIP_SELECTED,context);
+  return SPACE_VOYAGES_SHIP_OK;
+ }
+ void validate_custom_ship(bool ended=false){
+  const auto* selected=ship_registry.find(custom_ship_token);
+  if(!selected){custom_ship_token=0;return;}
+  if(!ended&&selected->base==identity&&ship_registry.allowed(*selected,ship_context()))return;
+  custom_ship_token=0;
+  ship_registry.notify(*selected,ended?SPACE_VOYAGES_SHIP_DESELECTED:SPACE_VOYAGES_SHIP_GATE_CLOSED,ship_context());
+ }
+ void refresh_custom_menu(){
+  ship_menu.custom_count=0;ship_menu.active_custom=custom_ship_token;
+  if(!selectable_ships())return;
+  const auto context=ship_context();
+  for(const auto& selected:ship_registry.entries())if(selected.token&&renderer.supports_ship(selected.base)&&ship_registry.allowed(selected,context)){
+   ship_menu.custom[ship_menu.custom_count++]={selected.token,selected.base,language()==HudLanguage::Italian?selected.name_it:selected.name_en};
+  }
+  if(ship_menu.custom_cursor){bool found=false;for(std::size_t i=0;i<ship_menu.custom_count;++i)found=found||ship_menu.custom[i].token==ship_menu.custom_cursor;if(!found)ship_menu.open(identity,custom_ship_token);}
+ }
+ void show_ship_page(int page){
+  const auto lang=language();
+  const bool italian=lang==HudLanguage::Italian;
+  std::array<std::string,ship_profiles.size()+ShipRegistry::capacity> labels;
+  std::array<openrac_ui_item,ship_profiles.size()+ShipRegistry::capacity> rows{};
+  const char* title=italian?"Navicelle":"Ships";
+  const char* footer[2]{};
+  unsigned count=0, footer_count=0;
+  if(ship_page==ShipPage::Boarding){
+   title=italian?"Pronto a partire?":"Ready for takeoff?";
+   labels[count++]=italian?OPENRAC_UI_CROSS " Parti":OPENRAC_UI_CROSS " Depart";
+   labels[count++]=italian?OPENRAC_UI_TRIANGLE " Scendi":OPENRAC_UI_TRIANGLE " Disembark";
+  }else if(ship_page==ShipPage::Flight){
+   const auto available=selectable_ships();
+   const auto captions=ship_pause_text(lang);
+   footer[footer_count++]=captions.select.data();
+   footer[footer_count++]=captions.resume.data();
+   for(const auto& profile:ship_profiles){
+    if(!(available&ship_bit(profile.identity)))continue;
+    ship_page_choices[count]=profile.identity;
+    ship_page_tokens[count]=0;
+    labels[count]=ship_name(profile.identity,lang);
+    if(identity==profile.identity&&!custom_ship_token)labels[count]+="  "+std::string(italian?"(In uso)":"(Equipped)");
+    ++count;
+   }
+   refresh_custom_menu();
+   for(std::size_t i=0;i<ship_menu.custom_count;++i){const auto& selected=ship_menu.custom[i];
+    ship_page_choices[count]=selected.base;ship_page_tokens[count]=selected.token;labels[count]=selected.name;
+    if(selected.token==custom_ship_token)labels[count]+="  "+std::string(italian?"(In uso)":"(Equipped)");
+    ++count;
+   }
+  }else{
+   title="Space Voyages";
+   labels[count++]=italian?"Disponibile durante il volo.":"Available during spaceflight.";
+  }
+  for(unsigned i=0;i<count;++i){
+   rows[i].kind=ship_page==ShipPage::Closed || (ship_page==ShipPage::Boarding && i!=0)?OPENRAC_UI_TEXT:OPENRAC_UI_BUTTON;
+   rows[i].label=labels[i].c_str();
+  }
+  ship_page_count=count;
+  const openrac_ui_content content{sizeof content,title,rows.data(),count,nullptr,0};
+  api->ui_set(mod,page,&content);
+ }
+ void ship_page_event(int page,const openrac_ui_event& event){
+  if(event.kind==OPENRAC_UI_SHOW){
+   show_ship_page(page);
+   return;
+  }
+  if(event.kind==OPENRAC_UI_BACK && ship_page==ShipPage::Closed){
+   api->ui_open(mod,OPENRAC_UI_GO_BACK);
+   return;
+  }
+  if(!ship_page_ready)return;
+  if(event.kind==OPENRAC_UI_BACK)ship_page_back=true;
+  if(event.kind!=OPENRAC_UI_CHOOSE||ship_page_back)return;
+  if(ship_page==ShipPage::Boarding&&event.item==0)ship_page_depart=true;
+  if(ship_page==ShipPage::Flight&&event.item>=0&&unsigned(event.item)<ship_page_count){
+   if(ship_page_tokens[event.item])select_custom_ship(ship_page_tokens[event.item]);else select_ship(ship_page_choices[event.item]);
+   show_ship_page(page);
+  }
+ }
+ bool run_ship_page(const NativeShipMenus& menu,ShipPage kind){
+  if(ship_page_id<0)return false;
+  FlagScope guard(native_menu_running);
+  ship_page=kind;
+  ship_page_ready=ship_page_back=ship_page_depart=false;
+  show_ship_page(ship_page_id);
+  const bool shown=menu.run_ship_page(kind==ShipPage::Boarding,[&](bool showing,int held,int pressed){
+   constexpr int cross=0x40,triangle=0x10,start=0x800;
+   if(!showing)return false;
+   if(!ship_page_ready){
+    if(!(held&(cross|triangle|start)))ship_page_ready=true;
+    return false;
+   }
+   if((pressed&triangle)||(kind==ShipPage::Flight&&(pressed&start)))ship_page_back=true;
+   if(kind==ShipPage::Boarding&&(pressed&cross))ship_page_depart=true;
+   return ship_page_back||ship_page_depart;
+  });
+  ship_page=ShipPage::Closed;
+  return shown;
+ }
+ void update_ship_pause(std::uint16_t pressed){
+  ship_menu.available=selectable_ships();
+  refresh_custom_menu();
+  if(!ship_menu.available)return;
+  if(!ship_menu.custom_cursor&&!(ship_menu.available&ship_bit(ship_menu.cursor)))ship_menu.open(identity,custom_ship_token);
+  ship_menu.move(int((pressed&0x40)!=0)-int((pressed&0x10)!=0));
+  const auto selected=ship_menu.cursor;
+  if(pressed&0x4000){if(ship_menu.custom_cursor)select_custom_ship(ship_menu.custom_cursor);else select_ship(selected);}
+ }
  bool selected_route_valid()const{
   return destination.supported()?entered_route.valid()&&voyage.resolved_route(entered)==entered_route: voyage.destination_unlocked(entered);
  }
  using FadeToBlack=void(*)(int);
  FadeToBlack native_departure_fade(){
-  const auto fade=reinterpret_cast<FadeToBlack>(api->function(binding.fade_to_black));
+  const auto fade=native_function<FadeToBlack>(*api,binding.fade_to_black,"void(i32)");
   if(!fade&&!fade_fallback_logged){api->log(mod,OPENRAC_LOG_WARN,"Native departure fade is unavailable; original ship travel retained");fade_fallback_logged=true;}
   return fade;
  }
@@ -188,7 +411,7 @@ struct Session {
   const auto entry=profile?profile->boarding_entry:boarding::EntryPresentation::PreserveEntry;
   const auto plan=boarding::plan(playback,true,boarding_exterior_sought,boarding_tail_finished,entry);
   if(plan.action==boarding::Action::SeekExterior){
-   const auto parse=reinterpret_cast<void(*)(int)>(api->function(binding.parse_boarding_bank));
+   const auto parse=native_function<void(*)(int)>(*api,binding.parse_boarding_bank,"void(i32)");
    if(!parse)return;
    // Set the once flag before a native resource load, which may pump ticks.
    boarding_exterior_sought=true;parse(plan.bank);
@@ -208,7 +431,7 @@ struct Session {
    if(fallback<0)fallback=d.level;
   }return fallback;
  }
- space_voyages_state_v1 state()const{space_voyages_state_v1 s{};s.size=sizeof s;s.phase=unsigned(voyage.phase());s.origin=voyage.origin();s.destination=voyage.target_level();s.candidate=voyage.candidate()?voyage.candidate()->level:-1;s.candidate_unlocked=voyage.candidate_unlocked();s.paused=paused;const auto f=voyage.flight();s.position[0]=f.position.x;s.position[1]=f.position.y;s.position[2]=f.position.z;s.speed=f.speed;return s;}
+ space_voyages_state_v1 state()const{space_voyages_state_v1 s{};s.size=sizeof s;s.phase=unsigned(voyage.phase());s.origin=voyage.origin();s.destination=voyage.target_level();s.candidate=voyage.candidate()?voyage.candidate()->level:-1;s.candidate_unlocked=voyage.candidate_unlocked();s.paused=paused||map_requested||map_open;const auto f=voyage.flight();s.position[0]=f.position.x;s.position[1]=f.position.y;s.position[2]=f.position.z;s.speed=f.speed;return s;}
  void event(){const auto snapshot=state();const auto copy=listeners;for(const auto& l:copy)if(l.fn){bool live=false;for(const auto& current:listeners)if(current.token==l.token)live=true;if(live)try{l.fn(l.user,&snapshot);}catch(...){api->log(mod,OPENRAC_LOG_WARN,"A Space Voyages listener threw an exception");}}}
  void snapshot_visual(){
   previous_visual=voyage.presentation_flight();previous_entry=voyage.space_entry_progress();previous_approach=voyage.approach_progress();
@@ -223,17 +446,19 @@ struct Session {
   }
   SceneAudioFrame frame;frame.seconds=seconds;frame.scene_seconds=voyage.scene_seconds();frame.ship_class=ship;frame.identity=identity;
   frame.boost_fraction=voyage.flight().boost_fraction;frame.paused=paused;frame.free_flight=voyage.phase()==Phase::FreeFlight;
+  frame.listener_position=voyage.presentation_flight().camera.position;
   frame.damage=voyage.ship_damage();frame.combat=&voyage.combat();audio.tick(frame);
   if(audio.stats().failed)throw std::runtime_error("Transient audio backend failed during space travel");
  }
  void audio_log()const{
   if(!audio_started)return;
   const auto& s=audio.stats();openrac_transient_audio_stats mixed{};mixed.size=sizeof mixed;api->transient_audio_stats(mod,&mixed);
-  char message[640];std::snprintf(message,sizeof message,"scene audio: active=%d paused=%d clips=%u voices=%u music=%llu engines=%llu turbo=%llu lasers=%llu impacts=%llu rocks=%llu hits=%llu deaths=%llu respawns=%llu dropped=%llu mixed-frames=%llu nonzero-frames=%llu pre-global-peak=%.6f",int(s.active),int(s.paused),mixed.clips,mixed.voices,static_cast<unsigned long long>(s.music_starts),static_cast<unsigned long long>(s.engine_starts),static_cast<unsigned long long>(s.turbo_starts),static_cast<unsigned long long>(s.laser_events),static_cast<unsigned long long>(s.impact_events),static_cast<unsigned long long>(s.rock_destructions),static_cast<unsigned long long>(s.ship_hits),static_cast<unsigned long long>(s.ship_destructions),static_cast<unsigned long long>(s.respawns),static_cast<unsigned long long>(s.dropped_one_shots),static_cast<unsigned long long>(mixed.rendered_frames),static_cast<unsigned long long>(mixed.nonzero_frames),mixed.peak);log(message);
+  char message[768];std::snprintf(message,sizeof message,"scene audio: active=%d paused=%d clips=%u voices=%u music=%llu engines=%llu turbo=%llu lasers=%llu impacts=%llu rocks=%llu hits=%llu deaths=%llu respawns=%llu dropped=%llu mixed-frames=%llu nonzero-frames=%llu pre-global-peak=%.6f played=%llu skipped-spatial=%llu",int(s.active),int(s.paused),mixed.clips,mixed.voices,static_cast<unsigned long long>(s.music_starts),static_cast<unsigned long long>(s.engine_starts),static_cast<unsigned long long>(s.turbo_starts),static_cast<unsigned long long>(s.laser_events),static_cast<unsigned long long>(s.impact_events),static_cast<unsigned long long>(s.rock_destructions),static_cast<unsigned long long>(s.ship_hits),static_cast<unsigned long long>(s.ship_destructions),static_cast<unsigned long long>(s.respawns),static_cast<unsigned long long>(s.dropped_one_shots),static_cast<unsigned long long>(mixed.rendered_frames),static_cast<unsigned long long>(mixed.nonzero_frames),mixed.peak,static_cast<unsigned long long>(s.one_shots_played),static_cast<unsigned long long>(s.skipped_spatial_cues));log(message);
  }
  void closing(){audio_log();audio.close();renderer.close();log("Transient audio and graphics resources released before native world resumes");}
  void frame(){
-  if(in_scene)return;const int current=api->loaded_level();
+  if(in_scene||native_menu_running)return;const int current=api->loaded_level();
+  if(custom_ship_token&&voyage.phase()!=Phase::FreeFlight)validate_custom_ship(true);
   if(armed&&current!=origin){
    armed=false;origin=entered=-1;arrival_presented=false;
    boarding_exterior_sought=boarding_tail_finished=false;destination.cancel();entered_route={};voyage.cancel();event();
@@ -277,11 +502,26 @@ struct Session {
    if(!verified_origin||confirmed_origin!=voyage.origin_route()||!confirmed_profile||confirmed_profile->identity!=identity||confirmed_profile->native_carrier_class!=ship){
     retain_native_departure(current,"Boarding identity or logical origin changed before the native handoff; original travel retained");return;
    }
+   if(ship_page_id>=0){
+    const NativeShipMenus menu(*api);
+    log("Waiting for explicit boarding confirmation");
+    const bool shown=run_ship_page(menu,ShipPage::Boarding);
+    if(!shown){
+     retain_native_departure(current,"Native boarding prompt unavailable; original destination selection retained");return;
+    }
+    if(!ship_page_depart||ship_page_back){
+     const auto land=native_function<void(*)(int)>(*api,binding.prepare_target,"void(i32)");
+     retain_native_departure(current,"Boarding canceled; returning to the original landing pad");
+     if(land){write<int>(address(binding.menu),0);land(current);}
+     return;
+    }
+    log("Boarding confirmed with Cross");
+   }
    const auto available=coordinates();const int staging=provisional_destination(available);
    if(staging>=0){
     // Same native departure initializer as the map's confirmation. Its target
     // is provisional until the transition hook, before any destination loads.
-    const auto prepare=reinterpret_cast<void(*)(int)>(api->function(binding.prepare_target));
+    const auto prepare=native_function<void(*)(int)>(*api,binding.prepare_target,"void(i32)");
     if(prepare){
      if(destination.supported()&&!destination.begin_departure(voyage.origin_route())){
       if(trace){char context[192]{};std::snprintf(context,sizeof context,"Destination departure native context: mode=%d ship-state=%d menu=%d",read<int>(address(binding.cinematic_mode)),read<int>(shared_ship()+0x20),read<int>(address(binding.menu)));log(context);}
@@ -294,6 +534,8 @@ struct Session {
   if(trace&&frames%120==0){char message[180];std::snprintf(message,sizeof message,"world level=%d mode=%d ship-state=%d menu=%d armed=%d",current,mode,scene,read<int>(address(binding.menu)),int(armed));log(message);}
  }
  int tick(float seconds,unsigned short held,const unsigned char analog[4]){
+  if(custom_ship_token)validate_custom_ship();
+  if(map_requested||ship_page_requested)return map_backdrop_presented||!error.empty()?0:1;
   if(trace){const auto now=std::chrono::steady_clock::now();if(previous_tick.time_since_epoch().count()){const double ms=std::chrono::duration<double,std::milli>(now-previous_tick).count();frame_ms+=ms;frame_max_ms=std::max(frame_max_ms,ms);++timed_frames;}previous_tick=now;}
   if(!error.empty()){entered=-1;return 0;}
   if(trace&&diagnostic_scene.cancel_tick()){
@@ -309,7 +551,31 @@ struct Session {
    if(selected_route_valid())return arrival_presented?0:1;
    destination.discard_prepared();entered=-1;entered_route={};arrival_presented=false;voyage.cancel_arrival_to_flight();event();log("Destination revoked after final presentation; free flight resumed");
   }
-  ++scene_ticks;const bool start=(held&8)!=0;if(scene_ticks>1&&start&&!last_start)paused=!paused;last_start=start;
+  ++scene_ticks;
+  resume_buttons &= held;
+  held &= static_cast<std::uint16_t>(~resume_buttons);
+  const auto pressed=static_cast<std::uint16_t>(held&~last_scene_buttons);
+  last_scene_buttons=held;
+  const bool was_paused=paused;
+  if(scene_ticks>1&&((pressed&8)||(paused&&(pressed&0x1000)))){
+   paused=!paused;
+   if(paused){
+    ship_menu.open(identity,custom_ship_token);
+    if(ship_page_id>=0&&map_available&&voyage.phase()==Phase::FreeFlight&&!voyage.ship_damage().destroyed){
+     ship_page_requested=true;map_backdrop_presented=false;snapshot_visual();return 1;
+    }
+   }
+   else{
+    // A button used in pause must be released before it can boost, fire,
+    // steer, open the map or enter a destination.
+    resume_buttons|=held;
+    held=0;
+   }
+  }
+  const bool select=(held&1)!=0;
+  const bool open_map=select&&!last_select&&map_available&&!paused&&voyage.phase()==Phase::FreeFlight&&!voyage.ship_damage().destroyed;
+  last_select=select;
+  if(open_map){map_requested=true;map_backdrop_presented=false;snapshot_visual();return 1;}
   const auto vertical=direct_vertical?VerticalInput::Direct:VerticalInput::NativeAircraft;
   FlightInput input=flight_input_from_pad(analog,held,vertical,read<unsigned char>(address(binding.mirror))!=0);
   // QA supplies already-normalized flight commands after player-pad decoding.
@@ -317,6 +583,7 @@ struct Session {
   bool triangle=(held&0x1000)!=0;diagnostics.apply(voyage,input,triangle);
   snapshot_visual();
   if(!refresh_routes()){error="Logical origin context changed during free flight";return 0;}
+  if(paused)update_ship_pause(was_paused?pressed:0);
   const auto previous=voyage.phase();voyage.set_coordinates(coordinates());voyage.tick(seconds,input,triangle,paused,weapon_fire_from_pad(held));if(previous!=voyage.phase())event();
   if(trace&&previous==Phase::FreeFlight&&voyage.phase()==Phase::Approach){const auto& shown=renderer.last_stats();char message[200];std::snprintf(message,sizeof message,"entry prompt handoff: destination=%d last-drawn-candidate=%d glyphs=%u font=%u",voyage.target_level(),shown.prompt_candidate,shown.prompt_glyphs,shown.font_texture);log(message);}
   audio_tick(seconds);if(trace&&scene_ticks%120==0)audio_log();
@@ -349,6 +616,7 @@ struct Session {
  void draw(int w,int h,float alpha){
   const auto started=std::chrono::steady_clock::now();
   try{
+   renderer.set_control_labels(sdk.control_labels());
    // Explicit diagnostic fixture: reproduce a blend equation left by the
    // native PS2 effects renderer. Player launchers clear every QA variable.
    if(diagnostic_subtractive_blend){
@@ -368,7 +636,10 @@ struct Session {
    damage.hit_flash=previous_damage.hit_flash+(damage.hit_flash-previous_damage.hit_flash)*t;
    damage.hud_hull=previous_damage.hud_hull+(damage.hud_hull-previous_damage.hud_hull)*t;
    if(damage.destroyed&&previous_damage.destroyed)damage.destruction_progress=previous_damage.destruction_progress+(damage.destruction_progress-previous_damage.destruction_progress)*t;
-   renderer.initialize(api->transient_gl_proc,voyage.asteroid_layout(),engine_flames);renderer.draw(voyage,visual,w,h,identity,paused,entry,approach,scene_seconds,&damage);
+   renderer.set_ship_registry(&ship_registry);
+   renderer.initialize(api->transient_gl_proc,voyage.asteroid_layout(),engine_flames);
+   renderer.draw(voyage,visual,w,h,identity,paused&&!ship_page_requested,entry,approach,scene_seconds,&damage,waypoint,map_available,map_requested||ship_page_requested,&ship_menu,custom_ship_token);
+   if(map_requested||ship_page_requested)map_backdrop_presented=true;
    if(trace){const auto& shown=renderer.last_stats();if(shown.prompt_candidate!=last_prompt_candidate||voyage.phase()!=last_prompt_phase){
     char message[260];std::snprintf(message,sizeof message,"HUD prompt draw: phase=%u simulation-candidate=%d submitted-candidate=%d glyphs=%u font=%u alpha=%.3f rect=(%.2f,%.2f,%.2f,16) viewport=(%d,%d)",unsigned(voyage.phase()),voyage.candidate()?voyage.candidate()->level:-1,shown.prompt_candidate,shown.prompt_glyphs,shown.font_texture,shown.prompt_alpha,shown.prompt_x,shown.prompt_y,shown.prompt_width,w,h);log(message);
     last_prompt_candidate=shown.prompt_candidate;last_prompt_phase=voyage.phase();
@@ -395,8 +666,17 @@ struct Session {
   }
   const auto fade=native_departure_fade();
   if(!timing_supported()||!fade){fallback_transition("Departure presentation unavailable; native return to origin retained");return;}
+  if(sdk.save_data_supported()&&!garage.bound()){
+   const auto preferred=preference.departure(voyage.boarded_ship(),owned_ships());
+   if(voyage.restore_departure_ship(preferred)){
+    identity=preferred;ship=ship_profile(preferred)->native_carrier_class;save_preference();
+   }
+  }
   if(!voyage.begin_space_entry()){fallback_transition("Departure state changed; native return to origin retained");return;}
-  in_scene=true;paused=false;last_start=false;scene_ticks=0;entered=-1;entered_route={};arrival_presented=false;error.clear();audio_started=false;last_prompt_candidate=-2;last_prompt_phase=Phase::Ground;
+  renderer.set_language(language());
+  const NativeShipMenus map(*api);
+  map_available=map.available();map_requested=ship_page_requested=last_select=false;resume_buttons=0;waypoint=-1;
+  in_scene=true;paused=false;last_scene_buttons=0;scene_ticks=0;entered=-1;entered_route={};arrival_presented=false;error.clear();audio_started=false;last_prompt_candidate=-2;last_prompt_phase=Phase::Ground;
   // The hook runs before the original transition's own fade. Finish the last
   // exterior picture through that same native helper, then acquire the scene
   // already at black. It pumps on_frame callbacks, so in_scene is set first.
@@ -410,7 +690,37 @@ struct Session {
   callbacks.closing=+[](void* ptr){static_cast<Session*>(ptr)->closing();};
   callbacks.draw_interpolated=+[](void* ptr,int w,int h,float alpha){static_cast<Session*>(ptr)->draw(w,h,alpha);};
   if(trace)diagnostic_scene.begin_scene();
-  log("Entering isolated free-flight scene; campaign world suspended");const int result=api->transient_run(mod,&callbacks);in_scene=false;armed=false;
+  log("Entering isolated free-flight scene; campaign world suspended");
+  int result;
+  for(;;){
+   result=api->transient_run(mod,&callbacks);
+   if(result!=OPENRAC_HOOK_OK||!error.empty()||(!map_requested&&!ship_page_requested))break;
+   if(ship_page_requested){
+    ship_page_requested=false;
+    if(run_ship_page(map,ShipPage::Flight)){
+     paused=false;
+     log("Native ship selection page closed; free flight resumed");
+    }
+    audio_started=false;resume_buttons=0xffff;last_scene_buttons=0;previous_tick={};
+    continue;
+   }
+   map_requested=false;
+   log("Opening native ship galaxy map for waypoint selection");
+   const auto* tracked=active_waypoint(voyage,waypoint);
+   int selected;
+   {
+    FlagScope showing_map(map_open);
+    selected=map.run_galaxy_map(tracked?tracked->level:origin);
+   }
+   voyage.set_coordinates(coordinates());
+   if(active_waypoint(voyage,selected))waypoint=selected==waypoint?-1:selected;
+   if(trace){char message[96];std::snprintf(message,sizeof message,"Native ship map closed: selected=%d waypoint=%d",selected,waypoint);log(message);}
+   // The owner has released its transient textures and voices, but the voyage
+   // state is intact. A held confirmation cannot boost, fire or land on return.
+   audio_started=false;resume_buttons=0xd409;last_scene_buttons=0;previous_tick={};
+   last_prompt_candidate=-2;last_prompt_phase=Phase::Ground;
+  }
+  in_scene=false;armed=false;
   if(!error.empty())api->log(mod,OPENRAC_LOG_ERROR,error.c_str());
   const bool logical_origin_valid=refresh_routes();
   voyage.set_coordinates(coordinates());
@@ -443,22 +753,71 @@ int get_state(space_voyages_state_v1* out){if(!session||!out||out->size<sizeof(*
 int subscribe(space_voyages_listener_v1 fn,void* user,unsigned* token){if(!session||!fn||!token)return 0;for(auto& l:session->listeners)if(!l.fn){unsigned id=session->next_token++;if(!id)id=session->next_token++;l={fn,user,id};*token=id;return 1;}return 0;}
 int unsubscribe(unsigned token){if(!session||!token)return 0;for(auto& l:session->listeners)if(l.token==token){l={};return 1;}return 0;}
 const space_voyages_api_v1 service{sizeof(service),1,get_state,subscribe,unsubscribe};
+int register_ship(const space_voyages_ship_definition_v1* definition,std::uint32_t* token){
+ if(!session)return SPACE_VOYAGES_SHIP_UNAVAILABLE;
+ try{return session->ship_registry.add(definition,token,session->ship_registry_busy());}catch(...){return SPACE_VOYAGES_SHIP_CAPACITY;}
 }
-extern "C" {OPENRAC_MOD_DEFINE("space-voyages","0.8.0")}
+int unregister_ship(std::uint32_t token){
+ if(!session)return SPACE_VOYAGES_SHIP_UNAVAILABLE;
+ return session->ship_registry.remove(token,session->ship_registry_busy());
+}
+int select_custom_ship(std::uint32_t token){
+ if(!session)return SPACE_VOYAGES_SHIP_UNAVAILABLE;
+ try{return session->select_custom_ship(token);}catch(...){return SPACE_VOYAGES_SHIP_UNAVAILABLE;}
+}
+int get_ship_selection(space_voyages_ship_selection_v1* out){
+ if(!session||!out||out->size<sizeof(*out))return SPACE_VOYAGES_SHIP_INVALID;
+ *out={sizeof(*out),unsigned(session->identity),session->custom_ship_token};return SPACE_VOYAGES_SHIP_OK;
+}
+const space_voyages_ships_api_v1 ship_service{sizeof(ship_service),SPACE_VOYAGES_SHIPS_API_VERSION,register_ship,unregister_ship,select_custom_ship,get_ship_selection};
+}
+extern "C" {OPENRAC_MOD_DEFINE("space-voyages","0.9.0-preview.1")}
 extern "C" OPENRAC_MOD_EXPORT const space_voyages_api_v1* openrac_space_voyages_query(unsigned version){return session&&version==1?&service:nullptr;}
-extern "C" OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api,openrac_mod* mod){
+extern "C" OPENRAC_MOD_EXPORT const space_voyages_ships_api_v1* openrac_space_voyages_ships_query(unsigned version){return session&&version==SPACE_VOYAGES_SHIPS_API_VERSION?&ship_service:nullptr;}
+extern "C" OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* public_api,openrac_mod* mod){
+#if OPENRAC_MOD_API_MINOR >= 20
+ static std::unique_ptr<ClientApi> client;
+#endif
+ const ClientApi* api=nullptr;
  try{
-  if(!api||api->api_major!=1||api->api_minor<13||api->size<offsetof(openrac_api,transient_audio_stats)+sizeof(api->transient_audio_stats)||!api->transient_run||!api->transient_gl_proc||!api->transient_audio_create||!api->transient_audio_release||!api->transient_audio_play||!api->transient_audio_set||!api->transient_audio_stop||!api->transient_audio_pause||!api->transient_audio_playing||!api->transient_audio_stats)throw std::runtime_error("Space Voyages requires the OpenRAC 0.10.0 transient-scene audio bridge (SDK interface 1.13)");
+#if OPENRAC_MOD_API_MINOR >= 20
+  if(!public_core_compatible(public_api))
+   throw std::runtime_error("Space Voyages requires official OpenRAC SDK interface 1.20 or newer");
+#ifdef _WIN32
+  const auto query=reinterpret_cast<space_voyages_bridge_query_fn>(GetProcAddress(GetModuleHandleW(nullptr),"openrac_space_voyages_bridge_query_v1"));
+#else
+  const auto query=reinterpret_cast<space_voyages_bridge_query_fn>(dlsym(RTLD_DEFAULT,"openrac_space_voyages_bridge_query_v1"));
+#endif
+  const auto* bridge=query?query(SPACE_VOYAGES_BRIDGE_ABI):nullptr;
+  if(!bridge)throw std::runtime_error("Space Voyages scene transport unavailable; install the matching local client");
+  client=std::make_unique<ClientApi>(*public_api,*bridge);api=client.get();
+#else
+  api=public_api;
+#endif
+  if(!has_scene_transport(api))throw std::runtime_error("Space Voyages requires a compatible private scene/audio transport");
   if(!api->memory||!api->relocate_data||!api->relocate_level_data||!api->function)throw std::runtime_error("Native memory relocation services unavailable");
   const auto* binding=disc::select(api->game,api->version);if(!binding)throw std::runtime_error("Space Voyages supports the canonical R&C1 PAL and NTSC-U programs");
-  const char* configured=api->setting_string(mod,"assets_directory");const auto root=configured&&configured[0]?std::filesystem::path(configured):library_assets();
-  auto data=SceneAssets::read(root);session=std::make_unique<Session>(api,mod,*binding,std::move(data));
+  auto data=locally_prepared_assets(api,mod,*binding);session=std::make_unique<Session>(api,mod,*binding,std::move(data));
+  session->load_preference();
+  if(session->sdk.save_data_supported()&&!session->sdk.watch_save(+[](void*){if(session)session->load_preference();},nullptr))
+   throw std::runtime_error("Official per-save change registration failed");
   if(api->hook(mod,"rac1.space.transition","void()",reinterpret_cast<void*>(&transition),reinterpret_cast<void**>(&original))!=OPENRAC_HOOK_OK)throw std::runtime_error("Native space transition hook unavailable");
-  if(api->hook(mod,"rac1.memcard.save_data","i32(i32,i32)",reinterpret_cast<void*>(&save_data),reinterpret_cast<void**>(&original_save))!=OPENRAC_HOOK_OK)throw std::runtime_error("Native departure checkpoint hook unavailable");
+  if(api->hook(mod,"rac1.save.request_autosave","i32(i32,i32)",reinterpret_cast<void*>(&save_data),reinterpret_cast<void**>(&original_save))!=OPENRAC_HOOK_OK)throw std::runtime_error("Native departure checkpoint hook unavailable");
   if(api->hook(mod,"rac1.level.initialize_runtime","void()",reinterpret_cast<void*>(&initialize_runtime),reinterpret_cast<void**>(&original_initialize))!=OPENRAC_HOOK_OK)throw std::runtime_error("Native ship resource selection hook unavailable");
+  if(!std::strcmp(binding->version,"pal")&&api->ui_page&&api->ui_pause_item&&api->ui_set&&api->ui_open){
+   const int page=api->ui_page(mod,OPENRAC_UI_OWN_BACK,+[](void* user,int index,const openrac_ui_event* event){
+    static_cast<Session*>(user)->ship_page_event(index,*event);
+   },session.get());
+   if(page>=0&&api->ui_pause_item(mod,"Space Voyages",page)==OPENRAC_HOOK_OK)session->ship_page_id=page;
+  }
   if(api->on_frame(mod,+[](void*){if(session)session->frame();},nullptr))throw std::runtime_error("Frame registration failed");
+  if(session->sdk.mod_services_supported()){
+   if(session->sdk.provide_service("space-voyages/travel",1,&service,sizeof service)!=OPENRAC_HOOK_OK||
+      session->sdk.provide_service(SPACE_VOYAGES_SHIPS_SERVICE_NAME,SPACE_VOYAGES_SHIPS_API_VERSION,&ship_service,sizeof ship_service)!=OPENRAC_HOOK_OK)
+    throw std::runtime_error("Official Space Voyages service registration failed");
+  }
   {char message[128];std::snprintf(message,sizeof message,"Native disc binding selected: %s",binding->name);session->log(message);}
   session->log(session->assets.full_galaxy?"Space Voyages: 18 destinations, native Gemlik flight, scene-local combat and original game audio":"Space Voyages prototype: Novalis/Kerwan/Eudora, native Gemlik flight");return 0;
- }catch(const std::exception& e){api->fail(mod,e.what());session.reset();return 1;}
+ }catch(const std::exception& e){if(public_api&&public_api->size>=offsetof(openrac_api,fail)+sizeof public_api->fail&&public_api->api_major==1&&public_api->fail)public_api->fail(mod,e.what());session.reset();return 1;}
 }
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(){session.reset();}

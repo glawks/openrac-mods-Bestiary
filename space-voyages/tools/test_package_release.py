@@ -1,0 +1,186 @@
+"""Deterministic release/exclusion tests using synthetic PE/code fixtures only."""
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+import zipfile
+
+import package_release as release
+
+
+def pe(dll=False):
+    raw = bytearray(256)
+    raw[:2] = b'MZ'
+    struct.pack_into('<I', raw, 0x3c, 128)
+    raw[128:132] = b'PE\0\0'
+    struct.pack_into('<H', raw, 132, 0x8664)
+    struct.pack_into('<H', raw, 150, 0x2000 if dll else 2)
+    return bytes(raw)
+
+
+def frozen(vendor):
+    entries = {name.removeprefix('tools/'): raw for name, raw in vendor.items()}
+    standard_library = io.BytesIO()
+    with zipfile.ZipFile(standard_library, 'w') as archive:
+        archive.writestr('synthetic.pyc', b'not real Python bytecode; no game content')
+    entries.update({'prepare_assets': b'synthetic compiled-code fixture', 'PYZ.pyz': b'PYZ\0fixture',
+                    'base_library.zip': standard_library.getvalue(), 'space_native_audio_bake.exe': pe()})
+    body = bytearray()
+    table = bytearray()
+    for name, raw in entries.items():
+        name_bytes = name.encode('utf-8') + b'\0'
+        table.extend(struct.pack('!IIIIBc', 18 + len(name_bytes), len(body), len(raw), len(raw), 0, b'b') + name_bytes)
+        body.extend(raw)
+    cookie = struct.pack('!8sIIII64s', b'MEI\014\013\012\013\016', len(body) + len(table) + 88,
+                         len(body), len(table), 312, b'python312.dll')
+    return pe() + body + table + cookie
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.mod = self.root / 'mod'
+        self.build = self.root / 'build'
+        self.helper = self.root / 'helper'
+        for name in release.DOCS + release.HEADERS + release.EXAMPLES + release.TOOLS + release.SOURCE_ONLY:
+            path = self.mod / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'authored synthetic source/document fixture\n')
+        source_files = ('COPYING', 'LICENSE.md', 'THIRD_PARTY_NOTICES.md', 'editor/LICENSE', 'port/audio/spu.cpp',
+                        'port/audio/sound_player.cpp', 'editor/disc.py', 'editor/port.py')
+        vendor_manifest = {'schema': 1, 'project': 'OpenRAC', 'files': {}}
+        for name in source_files:
+            path = self.mod / release.VENDOR / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            raw = b'synthetic corresponding source\n'
+            path.write_bytes(raw)
+            vendor_manifest['files'][name] = {'bytes': len(raw), 'sha256': release.digest(raw)}
+        (self.mod / release.VENDOR / 'UPSTREAM.json').write_bytes(release.encoded(vendor_manifest))
+        (self.mod / release.VENDOR / 'STANDALONE').write_bytes(b'source-only fixture\n')
+        vendor = release.vendor_entries(self.mod)
+        self.helper.mkdir()
+        (self.helper / 'space-voyages-assets.exe').write_bytes(frozen(vendor))
+        (self.helper / 'build-info.json').write_bytes(release.encoded({'schema': 1, 'python': '3.12.0 synthetic',
+             'packages': {'Pillow': '13.0.0', 'PyInstaller': '6.21.0'}}))
+        (self.helper / 'LICENSES').mkdir()
+        for name in release.LICENSE_FILES:
+            (self.helper / 'LICENSES' / name).write_bytes(b'synthetic license text fixture\n')
+        (self.build / release.DLL).parent.mkdir(parents=True)
+        (self.build / release.DLL).write_bytes(pe(dll=True))
+        self.manifest = {'format': 2, 'id': release.MOD_ID, 'version': release.VERSION, 'api': '1.20',
+                         'plugin': {'windows-x86_64': release.DLL}, 'games': {'rac1': ['pal']}}
+        (self.build / 'openrac-mod.json').write_bytes(release.encoded(self.manifest))
+        (self.mod / 'openrac-mod.json').write_bytes(release.encoded(self.manifest))
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def package(self, name='release'):
+        out = self.root / name
+        release.package(self.build, self.helper, out, mod_root=self.mod)
+        return out
+
+    def test_artifacts_are_byte_reproducible_with_complete_corresponding_source(self):
+        first = self.package('one')
+        second = self.package('two')
+        self.assertEqual({p.name: p.read_bytes() for p in first.iterdir()}, {p.name: p.read_bytes() for p in second.iterdir()})
+        runtime = next(first.glob('*windows-x86_64.zip'))
+        source = next(first.glob('*source.zip'))
+        self.assertEqual(release.verify_archive(runtime)['game_asset_files'], 0)
+        self.assertEqual(release.verify_archive(source)['kind'], 'source')
+        with zipfile.ZipFile(source) as archive:
+            self.assertIn('CMakeLists.txt', archive.namelist())
+            self.assertIn('tools/audio_bake/main.cpp', archive.namelist())
+            self.assertIn('tools/official-client/space-scene.patch', archive.namelist())
+            self.assertFalse(any(n.endswith(('.dll', '.exe')) for n in archive.namelist()))
+
+    def test_untracked_qa_assets_and_private_sdk_are_never_discovered(self):
+        for name in ('native-assets/font.png', 'support/sdk-1.14/openrac_mod.h', '.qa/private.bin', 'src/private_qa.cpp'):
+            path = self.mod / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'do not publish')
+        (self.build / 'disc.iso').write_bytes(b'not a real disc')
+        out = self.package()
+        for path in out.glob('*.zip'):
+            with zipfile.ZipFile(path) as archive:
+                names = archive.namelist()
+                self.assertFalse(any('private_qa' in name or '/sdk-1.14/' in name or name.endswith(('.png', '.iso', '.bin')) for name in names))
+
+    def test_only_exact_x64_binary_names_and_no_asset_extensions_are_allowed(self):
+        for name in ('font.rgba.bin', 'ship.glb', 'music.wav', 'disc.iso', 'cards/save.ps2', '.qa/trace.md', 'openrac.exe'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.audit_entries({release.DLL: pe(True), release.HELPER: pe(), name: b'fixture'}, 'runtime')
+        with self.assertRaises(ValueError):
+            release.audit_entries({release.DLL: pe(True)}, 'source')
+        with self.assertRaisesRegex(ValueError, 'DLL/EXE'):
+            release.pe_x64(pe(False), dll=True)
+
+    def test_corresponding_source_include_closure_and_readme_links(self):
+        entries = {'tests/session_test.cpp': b'#include "ship_provider_session.inc"\n#include "openrac/openrac_mod.h"\n'}
+        with self.assertRaisesRegex(ValueError, 'omits quoted include'):
+            release.include_closure(entries)
+        entries['tests/ship_provider_session.inc'] = b'/* synthetic included test */\n'
+        self.assertEqual(release.include_closure(entries), 1)
+        links = {'README.md': b'[guide](docs/QUICKSTART.md) [provider](examples/ship-provider)'}
+        with self.assertRaisesRegex(ValueError, 'README link'):
+            release.readme_links(links)
+        links.update({'docs/QUICKSTART.md': b'text', 'examples/ship-provider/provider.c': b'code'})
+        self.assertEqual(release.readme_links(links), 2)
+        links['docs/QUICKSTART.md'] = b'legacy encoding \x97'
+        with self.assertRaisesRegex(ValueError, 'UTF-8: docs/QUICKSTART.md'):
+            release.markdown_links(links)
+
+    def test_missing_license_unexpected_helper_file_and_wrong_pin_fail_before_publication(self):
+        unwanted = self.helper / 'copied-game.png'
+        unwanted.write_bytes(b'fixture')
+        with self.assertRaisesRegex(ValueError, 'unexpected files'):
+            self.package()
+        unwanted.unlink()
+        with self.assertRaisesRegex(ValueError, 'explicitly pinned'):
+            release.package(self.build, self.helper, self.root / 'bad-pin', self.mod, '0' * 64)
+        self.assertFalse((self.root / 'bad-pin').exists())
+
+    def test_vendor_changes_and_frozen_source_drift_are_rejected(self):
+        path = self.mod / release.VENDOR / 'port/audio/spu.cpp'
+        path.write_bytes(b'changed source\n')
+        with self.assertRaisesRegex(ValueError, 'corresponding source changed'):
+            self.package()
+        manifest_path = self.mod / release.VENDOR / 'UPSTREAM.json'
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest['files']['port/audio/spu.cpp'] = {'bytes': path.stat().st_size, 'sha256': release.digest(path.read_bytes())}
+        manifest_path.write_bytes(release.encoded(manifest))
+        with self.assertRaisesRegex(ValueError, 'Frozen/source vendor mismatch'):
+            self.package()
+
+    def test_manifest_path_escape_and_overwriting_are_rejected(self):
+        self.manifest['plugin'] = {'windows-x86_64': '../game.exe'}
+        (self.build / 'openrac-mod.json').write_bytes(release.encoded(self.manifest))
+        with self.assertRaisesRegex(ValueError, 'standalone Windows'):
+            self.package()
+        self.manifest['plugin'] = {'windows-x86_64': release.DLL}
+        (self.build / 'openrac-mod.json').write_bytes(release.encoded(self.manifest))
+        out = self.package()
+        with self.assertRaisesRegex(ValueError, 'NEW directory'):
+            release.package(self.build, self.helper, out, self.mod)
+        with self.assertRaisesRegex(ValueError, 'Unsafe archive'):
+            release.safe_name('../game.iso')
+
+    def test_tampered_archive_payload_fails_checksum_verification(self):
+        out = self.package()
+        path = next(out.glob('*windows-x86_64.zip'))
+        with zipfile.ZipFile(path) as archive:
+            entries = {name: archive.read(name) for name in archive.namelist()}
+        entries[release.DLL] += b'changed bytes'
+        tampered = self.root / 'tampered.zip'
+        release.write_zip(tampered, entries)
+        with self.assertRaisesRegex(ValueError, 'SHA-256 inventory'):
+            release.verify_archive(tampered)
+
+
+if __name__ == '__main__':
+    unittest.main()

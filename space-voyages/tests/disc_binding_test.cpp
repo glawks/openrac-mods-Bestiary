@@ -14,11 +14,11 @@ int main(){
     require(disc::select("rac1","ntsc")==&disc::ntsc_u,"NTSC-U remains selected explicitly");
     for(const auto* version:{"pal_v1","jp","PAL","","ntsc-j"})require(!disc::select("rac1",version),"unknown revisions never inherit another disc's addresses");
     require(!disc::select(nullptr,"pal")&&!disc::select("rac1",nullptr)&&!disc::select("rac2","pal"),"missing identity and other games fail closed");
-    const std::array<std::uint32_t,10> pal_expected{0x13e130,0x13de48,0x13de60,0x1d5f70,0x15f6a8,0x15f6e4,0x15eeb4,0x15ee60,0x15ee64,0x15ee6c};
-    const std::array<std::uint32_t,10> ntsc_expected{0x13e030,0x13dd40,0x13dd58,0x1d5bf0,0x15f5c4,0x15f600,0x15edb4,0x15ed60,0x15ed64,0x15ed6c};
+    const std::array<std::uint32_t,11> pal_expected{0x13e130,0x13de48,0x13de60,0x1d5f70,0x15f6a8,0x15f6e4,0x15eeb4,0x15ee60,0x15ee64,0x15ee6c,0x15ee88};
+    const std::array<std::uint32_t,11> ntsc_expected{0x13e030,0x13dd40,0x13dd58,0x1d5bf0,0x15f5c4,0x15f600,0x15edb4,0x15ed60,0x15ed64,0x15ed6c,0x15ed88};
     for(const auto* selected:{&disc::pal,&disc::ntsc_u}){
         const auto& expected=selected==&disc::pal?pal_expected:ntsc_expected;
-        const std::array<disc::NativeAddress,10> fields{selected->shared_ship,selected->coordinates,selected->visits,selected->menu,selected->cinematic_mode,selected->pending_destination,selected->mirror,selected->frame_scale,selected->frame_scale_squared,selected->frame_time};
+        const std::array<disc::NativeAddress,11> fields{selected->shared_ship,selected->coordinates,selected->visits,selected->menu,selected->cinematic_mode,selected->pending_destination,selected->mirror,selected->frame_scale,selected->frame_scale_squared,selected->frame_time,selected->game_language};
         for(unsigned field=0;field<fields.size();++field){
             require(fields[field].value==expected[field],"regional field keeps its independently audited source address");
             for(unsigned epoch:{0x100000u,0x200000u}){

@@ -140,6 +140,28 @@ int main(){
         renderer.draw(identity,.03f,alive.data(),alive.size(),9);assert(!mask_visible(9)&&recording.sub_uploads==timed_uploads+1); // Legacy immediate mode.
         death[9]=NAN;bool death_rejected=false;try{renderer.draw(identity,.03f,alive.data(),alive.size(),10,death.data());}catch(const std::invalid_argument&){death_rejected=true;}assert(death_rejected);
         renderer.draw(identity,.03f); // Reset timed/legacy state for later cases.
+        std::array<AsteroidHitFlash,12> flashes{};flashes[3].record(1.);
+        const auto flash_uploads=recording.sub_uploads;
+        count_allocations=true;
+        renderer.draw(identity,.99f,alive.data(),alive.size(),11,nullptr,flashes.data());
+        assert(recording.sub_uploads==flash_uploads+1&&recording.mask[14]==1.f&&
+            std::abs(recording.mask[15]-1.2f)<1e-6f&&recording.mask[10]==-1.f&&recording.mask[11]==-1.f);
+        for(float time:{1.f,1.1f,1.2f,1.3f,1.3f})
+            renderer.draw(identity,time,alive.data(),alive.size(),11,nullptr,flashes.data());
+        assert(recording.sub_uploads==flash_uploads+1); // Fade/expiry/pause need no uploads.
+        flashes[3].record(1.1);
+        renderer.draw(identity,1.1f,alive.data(),alive.size(),12,nullptr,flashes.data());
+        assert(recording.sub_uploads==flash_uploads+2&&std::abs(recording.mask[15]-1.3f)<1e-6f);
+        renderer.draw(identity,1.1f,alive.data(),alive.size(),12);
+        assert(recording.sub_uploads==flash_uploads+3&&recording.mask[14]==-1.f&&recording.mask[15]==-1.f);
+        count_allocations=false;assert(frame_allocations==0&&recording.uploads==uploads);
+        flashes[3].end_seconds=NAN;bool flash_rejected=false;
+        try{renderer.draw(identity,1.1f,alive.data(),alive.size(),13,nullptr,flashes.data());}
+        catch(const std::invalid_argument&){flash_rejected=true;}assert(flash_rejected);
+        bool orphan_flash_rejected=false;
+        try{renderer.draw(identity,1.1f,nullptr,0,14,nullptr,flashes.data());}
+        catch(const std::invalid_argument&){orphan_flash_rejected=true;}assert(orphan_flash_rejected);
+        renderer.draw(identity,1.3f);assert(recording.mask[14]==-1.f&&recording.mask[15]==-1.f);
         renderer.draw(identity,3);assert(recording.time==3);renderer.draw(identity,3);assert(recording.time==3); // paused visual clock
         recording.draw_fail=true;bool propagated=false;try{renderer.draw(identity,4);}catch(const std::runtime_error&){propagated=true;}recording.draw_fail=false;assert(propagated);
         renderer.close();renderer.close();assert(!renderer.initialized()&&live()==0);
@@ -159,6 +181,6 @@ int main(){
         assert(frame_allocations==0&&renderer.last_stats().instances==176&&renderer.last_stats().draws==batches&&renderer.last_stats().triangles==176);
     }
     assert(live()==0);
-    std::puts("PASS: immutable176 IDs, revision-only RGBA32F alive/death mask, continuous.0375 hit gate, legacy/reset/count checks, culling, zero frame heap/geometry uploads, paused clock, partial-init/destructor cleanup; FakeGL only");
+    std::puts("PASS: immutable176 IDs, revision-only RGBA32F alive/death/flash mask, continuous hit gate, refreshed/reset/invalid flashes, legacy/count checks, culling, zero frame heap/geometry uploads, paused clock, partial-init/destructor cleanup; FakeGL only");
     }catch(const std::exception& e){std::fprintf(stderr,"Unexpected exception: %s\n",e.what());return 3;}
 }

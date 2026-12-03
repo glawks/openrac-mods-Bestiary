@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <limits>
 using namespace spacevoyages;
 namespace {std::size_t allocations;}
 void* operator new(std::size_t n){++allocations;if(auto* p=std::malloc(n?n:1))return p;throw std::bad_alloc();}
@@ -29,6 +30,7 @@ struct Fake {
     struct Voice {std::uint32_t id{},clip{};SceneAudioParams params{};bool live{};double cursor{};};
     std::array<Clip,256> clips{};std::array<Voice,64> voices{};
     std::array<unsigned,scene_audio_clip_count> plays{};
+    std::array<SceneAudioParams,scene_audio_clip_count> last_params{};
     std::uint32_t created{},released{},next_voice{},stops{},pause_calls{},set_calls{},play_calls{};
     unsigned create_failure{},play_failure{},set_failure{};bool paused{},parameters_valid=true;
     Voice* voice(std::uint32_t id){for(auto& v:voices)if(v.id==id)return &v;return nullptr;}
@@ -37,7 +39,7 @@ struct Fake {
         +[](void* u,const SceneAudioPcmView& pcm){auto& f=*static_cast<Fake*>(u);++f.created;if(f.create_failure==f.created)return std::uint32_t(0);f.clips[f.created]={pcm,true};return f.created;},
         +[](void* u,std::uint32_t clip){auto& f=*static_cast<Fake*>(u);if(f.clips[clip].live){f.clips[clip].live=false;++f.released;}return 1;},
         +[](void* u,std::uint32_t clip,const SceneAudioParams& p){auto& f=*static_cast<Fake*>(u);++f.play_calls;f.parameters_valid=f.parameters_valid&&f.params_valid(p);if(f.play_failure==f.play_calls)return std::uint32_t(0);
-            for(auto& v:f.voices)if(!v.live){v={++f.next_voice,clip,p,true,0};++f.plays[std::size_t(f.clips[clip].pcm.samples[0]-1)];return v.id;}return std::uint32_t(0);},
+            for(auto& v:f.voices)if(!v.live){v={++f.next_voice,clip,p,true,0};const auto role=std::size_t(f.clips[clip].pcm.samples[0]-1);++f.plays[role];f.last_params[role]=p;return v.id;}return std::uint32_t(0);},
         +[](void* u,std::uint32_t id,const SceneAudioParams& p){auto& f=*static_cast<Fake*>(u);++f.set_calls;f.parameters_valid=f.parameters_valid&&f.params_valid(p);if(f.set_failure==f.set_calls)return 0;auto* v=f.voice(id);if(!v||!v->live)return 0;v->params=p;return 1;},
         +[](void* u,std::uint32_t id){auto& f=*static_cast<Fake*>(u);++f.stops;for(auto& v:f.voices)if(!id||v.id==id)v.live=false;return 1;},
         +[](void* u,bool paused){auto& f=*static_cast<Fake*>(u);++f.pause_calls;f.paused=paused;return 1;},
@@ -55,9 +57,72 @@ struct Fake {
 };
 void tick(SceneAudio& audio,Fake& fake,SceneAudioFrame& frame){fake.advance(frame.seconds);frame.scene_seconds+=1./60.;audio.tick(frame);}
 SpaceCombatAssets weapons(){SpaceCombatAssets a;for(auto& s:a.ships){s.armed=true;s.count=1;}return a;}
+SceneAudioDistance original_destroyed(){return {0,100,1843,0,2,127,127};}
 }
 int main(){
     require(scene_audio_clip_count==14&&SceneAudio::voice_capacity==32,"semantic audio catalog and scene voice budget fit SDK16clip/64voice caps");
+    {
+        const auto d=original_destroyed();require(valid_audio_distance(d),"original1412/local0/bank280 distance definition is valid");
+        // Frozen native-distance-policy.json: final centre-pan 989snd voice
+        // register ratios, not the linear SDef request ratios.
+        const std::array<float,10> distances{{0,25,32,48,50,64,80,100,128,200}};
+        const std::array<unsigned,10> registers{{8190,8190,8190,7070,6599,3414,1028,0,0,0}};
+        for(std::size_t i=0;i<distances.size();++i)
+            require(std::abs(audio_distance_gain(d,distances[i])-float(registers[i])/8190.f)<.000001f,"distance gain matches the original voice-register reference");
+        const SceneAudioDistance hit{0,128,2048,1638,2,127,127};
+        for(float separation:{0.f,32.f,64.f,100.f,128.f,200.f})require(audio_distance_gain(hit,separation)==1,"native186 far request still clamps to full voice level; no invented impact fade");
+        const SceneAudioDistance cutoff{0,1,64,31,0,127,127};
+        require(audio_distance_gain(cutoff,1)==0&&audio_distance_gain(cutoff,0)>0,"native request below32 does not allocate even a quiet voice");
+        auto squared=d;squared.flags=1;
+        require(audio_distance_gain(squared,60)<audio_distance_gain(d,60)&&audio_distance_gain(squared,0)==1&&audio_distance_gain(squared,100)==0,"SDef bit0 selects its native squared request curve");
+        require(audio_distance_gain(squared,50)==1649.f/8190.f&&audio_distance_gain(squared,80)==41.f/8190.f,"squared native float/truncate requests460/73 produce their exact voice registers");
+        for(float separation:{-1.f,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()})
+            require(audio_distance_gain(d,separation)==0,"non-finite/negative separation cannot become a full-volume cue");
+        for(unsigned fault=0;fault<10;++fault){auto bad=d;
+            switch(fault){case 0:bad.near_distance=-1;break;case 1:bad.far_distance=0;break;case 2:bad.far_distance=1000001;break;
+            case 3:bad.near_request=31;break;case 4:bad.far_request=1844;break;case 5:bad.flags=256;break;
+            case 6:bad.bank_volume=128;break;case 7:bad.tone_volume=0;break;case 8:bad.far_distance=std::numeric_limits<float>::infinity();break;
+            case 9:bad.flags=1;bad.far_distance=1e-30f;break;}
+            require(!valid_audio_distance(bad)&&audio_distance_gain(bad,50)==0,"invalid native distance metadata fails before PCM playback");
+        }
+        auto invalid=assets();invalid.clips[ix(SceneAudioClipId::Music)].distance=d;Fake refused;SceneAudio no_loop;
+        require(!no_loop.initialize(invalid,refused.backend())&&!refused.created,"distance metadata cannot silently attach to a global music loop");
+    }
+    {
+        auto a=assets();a.clips[ix(SceneAudioClipId::RockDestroyed)].distance=original_destroyed();
+        Fake fake;SceneAudio audio;require(audio.initialize(a,fake.backend()),"spatial definition does not alter clip/resource allocation");
+        SpaceCombat combat;combat.set_assets(weapons());combat.set_world({{{20,0,0},3},{{40,0,0},3},{{60,0,0},3}},nullptr,0);combat.reset(533);
+        FlightState ship;ship.speed=0;
+        for(int t=0;t<60;++t)combat.step(ship,true,double(t+1)/60.);
+        SceneAudioFrame frame;frame.ship_class=533;frame.free_flight=true;frame.combat=&combat;frame.scene_seconds=2;frame.listener_position=Vec3{100,0,0};
+        const auto before=allocations;audio.tick(frame);
+        require(audio.stats().rock_destructions==3&&fake.plays[ix(SceneAudioClipId::RockDestroyed)]==3&&!audio.stats().skipped_spatial_cues,"multiple persistent destruction events in one tick each receive one spatial cue");
+        std::array<float,3> expected{};std::size_t count=0;
+        for(std::size_t i=0;i<combat.event_count();++i)if(combat.events()[i].kind==SpaceCombatEventKind::Destroyed)
+            expected[count++]=audio_distance_gain(original_destroyed(),length(combat.events()[i].position-*frame.listener_position));
+        std::array<float,3> actual{};count=0;
+        for(const auto& v:fake.voices)if(v.live&&fake.clips[v.clip].pcm.samples[0]==std::int16_t(ix(SceneAudioClipId::RockDestroyed)+1)){
+            require(!v.params.music,"spatial effects keep the ordinary Effects group");actual[count++]=v.params.gain;
+        }
+        std::sort(expected.begin(),expected.end());std::sort(actual.begin(),actual.end());
+        require(count==3&&actual==expected&&actual[0]<actual[2],"each cue uses its own event position and the presentation listener, never a single frame-wide gain");
+        const auto plays=fake.play_calls;audio.tick(frame);frame.scene_seconds+=1./60.;audio.tick(frame);
+        require(fake.play_calls==plays&&audio.stats().rock_destructions==3&&allocations==before,"spatial math and persistent IDs remain allocation-free and do not replay on redraw/catch-up");
+    }
+    for(unsigned invalid=0;invalid<3;++invalid){
+        auto a=assets();a.clips[ix(SceneAudioClipId::RockDestroyed)].distance=original_destroyed();
+        Fake fake;SceneAudio audio;audio.initialize(a,fake.backend());SpaceCombat combat;
+        combat.set_assets(weapons());combat.set_world({{{20,0,0},3}},nullptr,0);combat.reset(533);FlightState ship;ship.speed=0;
+        for(int t=0;t<30;++t)combat.step(ship,true,double(t+1)/60.);
+        SceneAudioFrame frame;frame.ship_class=533;frame.free_flight=true;frame.combat=&combat;frame.scene_seconds=1;
+        if(invalid==1)frame.listener_position=Vec3{std::numeric_limits<float>::quiet_NaN(),0,0};
+        if(invalid==2){frame.listener_position=Vec3{};for(auto& e:const_cast<std::array<SpaceCombatEvent,SpaceCombat::event_capacity>&>(combat.events()))
+            if(e.kind==SpaceCombatEventKind::Destroyed)e.position.x=std::numeric_limits<float>::infinity();}
+        audio.tick(frame);
+        require(audio.stats().rock_destructions==1&&audio.stats().skipped_spatial_cues==1&&!fake.plays[ix(SceneAudioClipId::RockDestroyed)]&&fake.parameters_valid,"missing/non-finite listener or emitter skips one spatial cue with diagnostic count, never full volume or NaN");
+        frame.listener_position=Vec3{};frame.scene_seconds+=1./60.;audio.tick(frame);
+        require(audio.stats().skipped_spatial_cues==1&&!fake.plays[ix(SceneAudioClipId::RockDestroyed)],"a skipped event is consumed once and does not sound later when a listener appears");
+    }
     {
         auto a=assets();Fake fake;SceneAudio audio;require(audio.initialize(a,fake.backend()),"Original borrows the existing audio catalog");
         const auto created=fake.created;SceneAudioFrame frame;frame.identity=ShipIdentity::Original;frame.ship_class=533;frame.free_flight=true;frame.boost_fraction=1;

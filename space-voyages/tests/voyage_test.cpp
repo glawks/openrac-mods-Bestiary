@@ -2,6 +2,7 @@
 #include "voyage.hpp"
 #include "travel_policy.hpp"
 #include "input_adapter.hpp"
+#include "waypoint.hpp"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -338,6 +339,30 @@ int main(){
         cancellation.tick(1./60,{},true);cancellation.cancel();
         require(cancellation.phase()==Phase::Ground&&cancellation.origin()==-1&&!cancellation.candidate()&&cancellation.take_destination()==-1,"cancel discards pendingentry and selection");
         require(cancellation.begin(2,c)&&cancellation.departure_complete(),"another voyage can begin aftercancel");
+    }
+    {
+        VoyageController tracked(route.data(),route.size());
+        require(tracked.begin(1,c)&&tracked.departure_complete(),"waypoint fixture starts in free flight");
+        require(active_waypoint(tracked,2)==&route[1]&&tracked.target_level()==-1,
+            "tracking coordinates does not set the landing destination");
+        auto revoked=c;
+        revoked[2]=false;
+        tracked.set_coordinates(revoked);
+        require(!active_waypoint(tracked,2)&&!active_waypoint(tracked,-1),
+            "revoked and absent coordinates have no navigation marker");
+        render_math::Matrix camera{};
+        camera[0]=camera[5]=camera[11]=1.f;
+        for(const float width:{416.f*4/3,416.f*16/9,416.f*16/10}){
+            const auto front=place_waypoint(camera,{0,0,20},width);
+            const auto right=place_waypoint(camera,{50,0,20},width);
+            const auto behind=place_waypoint(camera,{0,0,-20},width);
+            require(!front.edge&&front.x==width/2&&front.y==208,
+                "in-view target is marked at its projected position");
+            require(right.edge&&std::abs(right.x-(width-27))<.001f&&right.y==208&&std::abs(right.angle)<.001f,
+                "off-screen target points right and stays inside the picture");
+            require(behind.edge&&behind.x==width/2&&behind.y==300,
+                "directly rearward target has a deterministic turn indicator above the radar");
+        }
     }
     std::printf("Voyage: %d progression, timing, input and geometry checks passed\n",checks);
 }

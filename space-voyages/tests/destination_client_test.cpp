@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "destination_client.hpp"
+#include "client_fixture.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdio>
@@ -30,7 +31,7 @@ openrac_destination destination(int level,bool added=false){
 }
 struct Fake {
     static Fake* active;
-    openrac_api api{};openrac_destination_context now{};
+    ClientApi api{};openrac_destination_context now{};
     std::array<openrac_destination,19> campaign{};openrac_destination garage=destination(18,true);
     unsigned lookups{},campaigns{},currents{},begins{},prepares{},commits{};
     std::vector<std::uint64_t> cancelled;
@@ -116,12 +117,13 @@ void support_prefix(){
     Fake f;openrac_destination d{};DestinationRoute r;
     require(!DestinationClient(nullptr,owner).supported()&&!DestinationClient(&f.api,nullptr).supported(),"null API/owner unavailable");
     for(unsigned which=0;which<10;++which){auto api=f.api;
-        switch(which){case 0:api.api_minor=13;break;case 1:api.size=offsetof(openrac_api,destination_cancel);break;
+        switch(which){case 0:api.api_minor=13;break;case 1:truncate_destination_transport(api,true);break;
         case 2:api.api_major=2;break;case 3:api.destination_lookup=nullptr;break;case 4:api.destination_campaign=nullptr;break;
         case 5:api.destination_current=nullptr;break;case 6:api.destination_begin_departure=nullptr;break;
         case 7:api.destination_prepare=nullptr;break;case 8:api.destination_commit=nullptr;break;default:api.destination_cancel=nullptr;}
         DestinationClient c(&api,owner);require(!c.supported()&&!c.current(r)&&!c.lookup(home,d)&&!c.begin_departure(original3)&&!c.prepare(home)&&!c.commit()&&c.cancel(),"old/truncated/null-callback API fails without acquiring state");
     }
+#if OPENRAC_MOD_API_MINOR < 20
     // Put the physical SDK13 prefix immediately before an inaccessible page.
     // Any speculative read of one of the appended seven pointers would fault.
 #ifdef _WIN32
@@ -133,8 +135,8 @@ void support_prefix(){
     auto* memory=static_cast<unsigned char*>(mmap(nullptr,page*2,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0));
     require(memory!=MAP_FAILED&&mprotect(memory+page,page,PROT_NONE)==0,"guard allocation/protection");
 #endif
-    constexpr auto prefix=offsetof(openrac_api,destination_lookup);require(prefix<page,"SDK13 prefix fits page");
-    auto* api=reinterpret_cast<openrac_api*>(memory+page-prefix);std::memcpy(api,&f.api,prefix);api->size=prefix;api->api_minor=13;
+    constexpr auto prefix=offsetof(ClientApi,destination_lookup);require(prefix<page,"SDK13 prefix fits page");
+    auto* api=reinterpret_cast<ClientApi*>(memory+page-prefix);std::memcpy(api,&f.api,prefix);api->size=prefix;api->api_minor=13;
     {DestinationClient c(api,owner);require(!c.supported()&&!c.current(r)&&!c.begin_departure(original3)&&c.cancel(),"physical13prefix checked without reading appended page");}
     api->api_minor=14;
     {DestinationClient c(api,owner);require(!c.supported()&&!c.current(r)&&c.cancel(),"minor14 cannot bypass physically short SDK13 size guard");}
@@ -142,6 +144,7 @@ void support_prefix(){
     VirtualFree(memory,0,MEM_RELEASE);
 #else
     munmap(memory,page*2);
+#endif
 #endif
 }
 void departure_prepare_commit(){

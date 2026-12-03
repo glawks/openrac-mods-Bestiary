@@ -76,6 +76,33 @@ int main(){try{
     fixture.text("audio.tsv",good+"clip respawn mono.pcm 8000 1 4 0 0\n");
     require(!SceneAssets::read(fixture.root()).audio.clips[std::size_t(SceneAudioClipId::Respawn)].samples.empty(),"an explicitly supplied optional role remains forward-compatible without requiring it in original packs");
     {
+        const auto record="distance rock_destroyed 0 100 1843 0 2 127 127\n";
+        fixture.text("audio.tsv",good+record);const auto loaded=SceneAssets::read(fixture.root());
+        const auto& profile=loaded.audio.clips[std::size_t(SceneAudioClipId::RockDestroyed)].distance;
+        require(profile&&profile->far_distance==100&&profile->near_request==1843&&profile->flags==2&&profile->bank_volume==127,"native distance definition is optional typed metadata, independent of PCM gain/pitch");
+        require(!loaded.audio.clips[std::size_t(SceneAudioClipId::RockHit)].distance,"legacy impact has no invented attenuation definition");
+        reject(fixture,good+record+record,"duplicate distance record");
+        for(const std::string bad:{
+            "distance music 0 100 1843 0 2 127 127\n",
+            "distance engine_531 0 100 1843 0 2 127 127\n",
+            "distance respawn 0 100 1843 0 2 127 127\n",
+            "distance rock_destroyed -1 100 1843 0 2 127 127\n",
+            "distance rock_destroyed 10 10 1843 0 2 127 127\n",
+            "distance rock_destroyed 0 1000001 1843 0 2 127 127\n",
+            "distance rock_destroyed 0 100 31 0 2 127 127\n",
+            "distance rock_destroyed 0 100 65536 0 2 127 127\n",
+            "distance rock_destroyed 0 100 1843 -1 2 127 127\n",
+            "distance rock_destroyed 0 100 1843 1844 2 127 127\n",
+            "distance rock_destroyed 0 100 1843 0 256 127 127\n",
+            "distance rock_destroyed 0 100 1843 0 2 128 127\n",
+            "distance rock_destroyed 0 100 1843 0 2 127 0\n",
+            "distance rock_destroyed 0 nan 1843 0 2 127 127\n",
+            "distance rock_destroyed 0 inf 1843 0 2 127 127\n",
+            "distance rock_destroyed 0 1e-30 1843 0 1 127 127\n",
+            "distance rock_destroyed 0 100 1843 0 2 127\n",
+            "distance rock_destroyed 0 100 1843 0 2 127 127 extra\n"})reject(fixture,good+bad,"malformed, unmatched or unsupported distance metadata");
+    }
+    {
         auto stereo=replace(good,"clip music mono.pcm 8000 1 4 0 0","clip music stereo.pcm 96000 2 4 1 3");
         stereo+="gain music .375 # native per-clip gain\npitch music 1.25\ngain engine_531 0\npitch engine_531 .25\ngain turbo_533 4\npitch turbo_533 4\n";
         fixture.text("audio.tsv",stereo);const auto loaded=SceneAssets::read(fixture.root());const auto& music=loaded.audio.clips[0];

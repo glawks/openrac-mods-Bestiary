@@ -5,6 +5,11 @@
 #include "voyage.hpp"
 #include "asteroid_renderer.hpp"
 #include "ship_effects.hpp"
+#include "hud_text.hpp"
+#include "ship_pause.hpp"
+#include "waypoint.hpp"
+#include "control_labels.hpp"
+#include "ship_registry.hpp"
 #include <array>
 #include <unordered_map>
 namespace spacevoyages {
@@ -16,20 +21,27 @@ public:
   float prompt_x{},prompt_y{},prompt_width{},prompt_alpha{};
  };
  explicit SceneRenderer(const SceneAssets& assets):assets_(assets){}
+ void set_language(HudLanguage language) noexcept { language_=language; }
+ void set_control_labels(const ControlLabels& labels) noexcept { controls_=labels; }
+ void set_ship_registry(const ShipRegistry* registry) noexcept { if(!program_)registry_=registry; }
+ bool initialized()const noexcept{return program_!=0;}
  void initialize(GlApi::GetProc loader,const AsteroidLayout* asteroids=nullptr,bool engine_flames=true);
  void draw(const VoyageController&,const FlightState& presentation,int width,int height,int ship,bool paused,float entry_progress,float approach_progress,float scene_seconds=0.f,const ShipDamageState* damage=nullptr);
- void draw(const VoyageController&,const FlightState& presentation,int width,int height,ShipIdentity,bool paused,float entry_progress,float approach_progress,float scene_seconds=0.f,const ShipDamageState* damage=nullptr);
+ void draw(const VoyageController&,const FlightState& presentation,int width,int height,ShipIdentity,bool paused,float entry_progress,float approach_progress,float scene_seconds=0.f,const ShipDamageState* damage=nullptr,int waypoint=-1,bool map_available=false,bool map_backdrop=false,const ShipPauseMenu* ship_menu=nullptr,std::uint32_t custom_ship=0);
  bool supports_ship(ShipIdentity)const noexcept;
  void close();
  const Stats& last_stats()const noexcept{return stats_;}
 private:
  Stats stats_{};
+ HudLanguage language_=HudLanguage::English;
+ ControlLabels controls_{};
  AsteroidRenderer asteroids_;
  ShipEffects ship_effects_;
  ProjectileRenderer projectiles_;
  struct GpuMesh {std::string id;unsigned vao{},vbo{},ebo{},texture{};int count{};AlphaMode alpha=AlphaMode::Opaque;float alpha_cutoff=.5f;Vec3 center{};bool atlas{},sphere_uv{},metal_overlay{};unsigned wrap_s=33071,wrap_t=33071;};
  struct GpuGroup {std::vector<std::size_t> opaque,overlays,blend;};
  const SceneAssets& assets_;GlApi gl_;std::vector<GpuMesh> meshes_;
+ const ShipRegistry* registry_{};
  std::unordered_map<std::string,GpuGroup> groups_;
  std::vector<unsigned> mesh_textures_;
  unsigned program_{},ui_vao_{},ui_vbo_{},font_{},white_{},sky_{},radar_{},health_indices_{},health_palette_{};
@@ -41,9 +53,11 @@ private:
  void group(const std::string&,const std::array<float,16>& vp,const std::array<float,16>& model,float ambient,Vec3 eye);
  void triangles(const std::vector<Vertex>&,unsigned texture,const std::array<float,4>& color);
  void quad(float x,float y,float w,float h,const std::array<float,4>& color,unsigned texture=0,float u=0,float v=0,float uw=1,float vh=1);
- void text(float x,float y,const std::string&,float pixels=14,const std::array<float,4>& color={.63f,.73f,1,1});
+ void text(float x,float y,std::string_view,float pixels=14,const std::array<float,4>& color={.63f,.73f,1,1});
  void circle(float x,float y,float radius,const std::array<float,4>& color,bool fill=false);
- float text_width(const std::string&,float pixels)const;
+ void draw_waypoint(const Destination&,const render_math::Matrix&);
+ void draw_pause(ShipIdentity,const ShipPauseMenu*);
+ float text_width(std::string_view,float pixels)const;
  const GpuMesh& get(const std::string&)const;
  unsigned texture(const unsigned char*,int,int);
  unsigned shader(unsigned,const char*);

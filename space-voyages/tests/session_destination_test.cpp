@@ -2,6 +2,7 @@
 // Production Session + real Windows GarageProvider/GetProcAddress, fake SDK14.
 // No GL initialization, game, destination mount, card or campaign execution.
 #include "../src/mod.cpp"
+#include "client_fixture.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <vector>
@@ -29,7 +30,7 @@ openrac_destination descriptor(int level,bool added=false){
 enum class Mode {Complete,CancelLease,TickError,StaleCommit,VariantInApproach,AvailabilityInApproach,VariantAtArrival};
 struct Host {
     static Host* active;
-    openrac_api api{};std::vector<unsigned char> ram=std::vector<unsigned char>(0x2000000);
+    ClientApi api{};std::vector<unsigned char> ram=std::vector<unsigned char>(0x2000000);
     openrac_destination_context current{};std::array<openrac_destination,19> campaign{};
     openrac_destination added=descriptor(18,true),mounted{},prepared{};
     Session* session{};Mode mode=Mode::Complete;DestinationRoute requested=home;
@@ -310,7 +311,7 @@ int main(int argc,char** argv){
         // and a valid cleared/NotReady snapshot without guessing Green.
         Host h(from,VELDIN_GARAGE_SHIP_ORIGINAL,531);h.owned_mask=15;
         h.api.api_minor=static_cast<std::uint16_t>(minor);
-        if(minor==13)h.api.size=offsetof(openrac_api,destination_lookup);
+        if(minor==13)truncate_destination_transport(h.api);
         if(state==2)h.owned_mask=14;
         if(state==3)h.ready=false;
         h.update_provider();if(state==1)++h.current.native_generation;
@@ -336,7 +337,7 @@ int main(int argc,char** argv){
     publish=nullptr;provider_queries=nullptr;publish_campaign=nullptr;
     for(unsigned minor:{13u,14u})for(int physical:{531,532,533}){
         Host h({3},unsigned(physical-530),physical);h.api.api_minor=static_cast<std::uint16_t>(minor);
-        if(minor==13)h.api.size=offsetof(openrac_api,destination_lookup);
+        if(minor==13)truncate_destination_transport(h.api);
         require(GetModuleHandleW(L"veldin_garage_preview.dll")==nullptr,"campaign fallback fixture has no provider DLL loaded");
         const auto before=h.ram;Session s(&h.api,owner,disc::pal,h.assets());h.session=&s;s.frame();
         require(!s.garage.bound()&&s.armed&&!s.native_only_departure&&s.ship==physical&&s.voyage.phase()==Phase::Departure,"provider-absent campaign boarding retains all3 stock ships on SDK13 and14");

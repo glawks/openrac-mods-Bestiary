@@ -1,0 +1,3 @@
+# Build dependencies only. The released executable requires no Python installation.
+Pillow==13.0.0
+PyInstaller==6.21.0

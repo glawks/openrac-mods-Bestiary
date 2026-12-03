@@ -9,6 +9,8 @@
 #include <vector>
 
 namespace spacevoyages {
+// Effect slots are internal presentation resources, never canonical identities.
+inline constexpr std::size_t ship_effect_slot_count=ship_profile_count+8;
 // Original sprite pixels, optionally tiled into an atlas in row-major order.
 // Empty pixels mean absent. No generated substitute is required by this API.
 struct EffectSprite {
@@ -31,7 +33,7 @@ struct ShipExhaustMounts {
     std::array<float,4> color{1,1,1,1};
 };
 struct ShipEffectsAssets {
-    std::array<ShipExhaustMounts,ship_profile_count> ships{}; // stock0..2, Original3
+    std::array<ShipExhaustMounts,ship_effect_slot_count> ships{}; // canonical0..3, providers4..11
     EffectSprite flame,hit,explosion;
 };
 namespace ship_effects_math {
@@ -66,6 +68,9 @@ public:
     void draw(const Matrix& vp,const Matrix& ship_model,const CameraState&,
         ShipIdentity,float boost_fraction,float presentation_time,
         float hit_flash=0,float destruction_progress=-1);
+    void draw_slot(const Matrix& vp,const Matrix& ship_model,const CameraState&,
+        std::size_t slot,float boost_fraction,float presentation_time,
+        float hit_flash=0,float destruction_progress=-1);
     void close()noexcept;
     const Stats& last_stats()const noexcept{return stats_;}
     bool initialized()const noexcept{return flame_program_||sprite_program_;}
@@ -80,7 +85,7 @@ private:
     unsigned flame_program_{},sprite_program_{};
     unsigned flame_vbo_{},flame_ebo_{},quad_vao_{},quad_vbo_{},quad_ebo_{};
     int flame_indices_{};
-    std::array<MountGpu,ship_profile_count> mounts_{};
+    std::array<MountGpu,ship_effect_slot_count> mounts_{};
     SpriteGpu flame_{},hit_{},explosion_{};
     Uniforms flame_uniforms_{},sprite_uniforms_{};
     Stats stats_{};

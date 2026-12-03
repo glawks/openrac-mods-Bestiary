@@ -24,7 +24,7 @@ int stop(openrac_mod* m,std::uint32_t h){owner(m);++stops;captured_handle=h;if(!
 int pause(openrac_mod* m,int value){owner(m);++pauses;captured_pause=value;return sdk_result;}
 int playing(openrac_mod* m,std::uint32_t h){owner(m);captured_handle=h;return h<live.size()&&live[h];}
 void protocol(){
-    openrac_api api{};api.transient_audio_create=create;api.transient_audio_release=release;api.transient_audio_play=play;api.transient_audio_set=set;
+    ClientApi api{};api.transient_audio_create=create;api.transient_audio_release=release;api.transient_audio_play=play;api.transient_audio_set=set;
     api.transient_audio_stop=stop;api.transient_audio_pause=pause;api.transient_audio_playing=playing;
     SceneAudioSdk sdk{&api,expected_owner};auto backend=sdk.backend();CHECK(backend.user==&sdk);
     const std::array<std::int16_t,12> samples{0,1,2,3,4,5,6,7,8,9,10,11};

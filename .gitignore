@@ -1,4 +1,5 @@
 .sdk/
+/.qa/
 build*/
 dist/
 .vs/

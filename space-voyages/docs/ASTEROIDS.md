@@ -48,8 +48,11 @@ Il backend Vulkan mantiene il proprio workaround di copia nel frame ring
 per i buffer di istanze: 8.448 byte per presentazione con tutte le 176.
 Non viene dichiarato un caricamento GPU nullo.
 
-Una texture RGBA32F contiene stato vivo e istante di distruzione delle rocce.
-Viene aggiornata soltanto quando cambia la revisione del combattimento;
+Una texture RGBA32F contiene stato vivo, istante di distruzione e intervallo
+del lampo rosso delle rocce. Ogni impatto apre un lampo di 0,2 secondi, che
+torna gradualmente al materiale originale; colpi ravvicinati ne prolungano
+la durata. Il lampo usa il tempo interpolato e si ferma durante la pausa.
+Viene aggiornata soltanto quando cambia la revisione degli eventi di combattimento;
 la geometria e gli indici delle istanze restano statici. Lo shader confronta
 il tempo interpolato con il momento esatto dell'impatto, evitando che una
 roccia sparisca prima che il colpo la raggiunga. Contatti della nave, camera
@@ -57,6 +60,12 @@ e colpi ignorano immediatamente le rocce distrutte. Lo stato persiste dopo
 la distruzione della nave e viene ripristinato soltanto al nuovo viaggio.
 Due frammenti visivi del modello originale 1412 accompagnano la rottura;
 non introducono collisioni, ricompense o un nuovo formato di salvataggio.
+
+`AsteroidHitFlash` conserva soltanto gli istanti di contatto nella simulazione;
+il renderer applica il colore nei canali B/A della texture esistente, senza
+nuovi passaggi di disegno o aggiornamenti GPU per il decadimento del lampo.
+Il cambio nave conserva gli intervalli; un nuovo viaggio li azzera insieme
+alla salute degli asteroidi.
 
 `asteroid_field`, `asteroid_contacts` e `asteroid_renderer` hanno contratti
 separati e test di geometria, simulazione e ciclo di vita. Il servizio

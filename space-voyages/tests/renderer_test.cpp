@@ -118,6 +118,25 @@ void check_hud(bool expect_health,bool expect_effects){
 }
 int main(){
  {
+  auto data=assets();ShipRegistry registry;
+  space_voyages_ship_vertex_v1 vertices[]={{{-.8f,0,0},{0,0,1},{0,0}},{{.8f,0,0},{0,0,1},{1,0}},{{0,.8f,0},{0,0,1},{.5f,1}}};
+  const std::uint32_t indices[]={0,1,2};const std::uint8_t pixel[]={137,25,244,255};
+  const space_voyages_ship_mesh_v1 mesh{sizeof(mesh),vertices,3,indices,3,pixel,1,1,0,.5f};
+  const space_voyages_ship_mount_v1 mount{{-1,0,.2f},{-1,0,0},.2f,.8f};
+  const space_voyages_ship_definition_v1 definition{sizeof(definition),"renderer.authored","Authored Scout","Esploratore",SPACE_VOYAGES_SHIP_GREEN,&mesh,1,&mount,1,{1,.5f,.5f,1},nullptr,nullptr,nullptr,nullptr};
+  std::uint32_t token{};require(registry.add(&definition,&token,false)==SPACE_VOYAGES_SHIP_OK,"authored provider registered before GL acquisition");
+  auto voyage=journey();departure(voyage);require(voyage.departure_complete(),"provider scene enters ordinary freeflight");
+  SceneRenderer renderer(data);renderer.set_ship_registry(&registry);renderer.initialize(loader);recording.draws.clear();
+  const auto& f=voyage.presentation_flight();renderer.draw(voyage,f,1280,800,ShipIdentity::Green,false,1,0,2,nullptr,-1,false,false,nullptr,token);
+  const auto matrix=render_math::model(f.position,f.model_yaw,f.model_pitch,f.model_roll,1);unsigned authored=0,canonical=0;
+  for(const auto& draw:recording.draws)if(!draw.ui&&draw.kind==Kind::Scene&&draw.model==matrix){const auto& pixels=recording.textures[draw.texture0].sample;if(!pixels.empty()){authored+=pixels[0]==137;canonical+=pixels[0]==73;}}
+  require(authored==1&&canonical==0&&renderer.last_stats().thrusters==1,"custom hull replaces only selected visual group and uses its own single hardpoint");
+  require(voyage.ship_identity()==ShipIdentity::Green&&ship_profile(voyage.ship_identity())->native_carrier_class==531,"custom render preserves canonical simulation and native carrier");
+  const auto before=calls;bool rejected=false;try{renderer.draw(voyage,f,1280,800,ShipIdentity::Red,false,1,0,2,nullptr,-1,false,false,nullptr,token);}catch(const std::runtime_error&){rejected=true;}
+  require(rejected&&calls==before,"custom visual cannot be drawn under a different canonical base");
+  renderer.close();require(live()==0,"all authored meshes textures and mount VAOs release exactly once");
+ }
+ {
   auto data=assets();auto body=data.meshes.front();body.id="ship_original_part0";body.texture_key="original-body";body.rgba={242,33,71,255};data.meshes.push_back(body);
   auto glass=body;glass.id="ship_original_part1";glass.texture_key="original-glass";glass.alpha=AlphaMode::Blend;glass.sphere_uv=true;glass.rgba={71,222,163,96};data.meshes.push_back(glass);
   auto crew=body;crew.id="ship_original_part2";crew.texture_key="clank-base";crew.rgba={222,111,33,255};data.meshes.push_back(crew);
@@ -139,6 +158,79 @@ int main(){
   const auto before=calls;renderer.draw(voyage,f,1280,800,2047,false,1,0);require(calls==before,"legacy int2047 never clamps to Green or fakes an Original identity");
   data.original_ship.available=false;require(!renderer.supports_ship(ShipIdentity::Original),"incomplete pack cannot enable Original");bool refused=false;try{renderer.draw(voyage,f,1280,800,ShipIdentity::Original,false,1,0);}catch(const std::runtime_error&){refused=true;}
   require(refused&&calls==before,"missing Original availability rejects before drawing any fallback mesh");renderer.close();require(live()==0,"Original materials and exhaust resources close exactly once");
+ }
+ {
+  // The original reports named these three real destinations after a return
+  // to a loaded planet. Exercise one controller/renderer across fresh scenes,
+  // inspect actual submitted glyphs, then consume Triangle on that candidate.
+  auto data=assets();const auto& full=galaxy_catalog();
+  for(const auto& destination:full){
+   if(std::any_of(data.meshes.begin(),data.meshes.end(),[&](const auto& mesh){return mesh.id==destination.asset_id;}))continue;
+   auto body=data.meshes.front();body.id=destination.asset_id;data.meshes.push_back(std::move(body));
+  }
+  SceneRenderer renderer(data);VoyageController voyage;unsigned previous_font=0;
+  require(hud_language_from_game(-1)==HudLanguage::English&&hud_language_from_game(4)==HudLanguage::English,
+      "unsupported native text banks fall back to English");
+  require(hud_text(HudLanguage::Italian).pause=="Pausa"&&hud_text(HudLanguage::Italian).resume=="START Riprendi"&&
+      hud_text(HudLanguage::English).pause=="Paused"&&hud_text(HudLanguage::English).resume=="START Resume",
+      "pause and resume belong to the same locale");
+  struct DestinationLabels { int level; const char* english; const char* italian; };
+  const DestinationLabels labels[]={
+      {10,"Orxon","Orxon"},{8,"Batalia","Batalia"},{16,"Kalebo III","Kalebo III"},
+      {6,"Blarg Station","Stazione Blarg"},{13,"Gemlik Base","Base Gemlik"},{17,"Drek's Fleet","Flotta di Drek"}
+  };
+  for(const auto& label:labels)for(const bool locked:{false,true}){
+   const int level=label.level;
+   std::array<bool,19> available{};available.fill(true);available[unsigned(level)]=!locked;
+   require(voyage.begin(2,available)&&voyage.departure_complete(),"named destination begins a fresh scene after a complete prior journey");
+   recording.draws.clear();renderer.draw(voyage,voyage.flight(),1280,800,532,false,1,0);
+   require(renderer.last_stats().prompt_glyphs==0&&recording.draws.empty(),"before initialization no stale font or prompt from a closed scene is submitted");
+   renderer.initialize(loader);
+   const auto* target=find_destination(full.data(),full.size(),level);require(target!=nullptr,"named destination exists in the production galaxy");
+   // Pure-controller geometry fixture only: no guest RAM or runtime pose write.
+   auto& pose=const_cast<FlightState&>(voyage.flight());
+   const auto place=[&](float surface_distance){pose.position=target->position+Vec3{0,0,target->radius+surface_distance};pose.yaw=0;pose.pitch=0;};
+   place(49);voyage.tick(1./60,{},false);
+   require(voyage.candidate()==target&&voyage.candidate_unlocked()!=locked,"the actual target and coordinate permission are selected together");
+   unsigned current_font=0;
+   for(const int game_language:{0,5})for(const auto size:{std::array<int,2>{1024,768},std::array<int,2>{1280,720},std::array<int,2>{1280,800}}){
+    const auto language=hud_language_from_game(game_language);
+    renderer.set_language(language);
+    const bool italian=game_language==5;
+    const std::string expected=locked?(italian?"Coordinate sconosciute":"Unknown coordinates"):
+        std::string(italian?"\x12 Entra - ":"\x12 Enter - ")+(italian?label.italian:label.english);
+    require(destination_prompt(*target,!locked,language)==expected,"prompt uses the correct locale, name and access state");
+    const auto expected_glyphs=expected.size()-std::count(expected.begin(),expected.end(),' ');
+    recording.blend_equation=0x800b;recording.blend=false;recording.depth=true;recording.depth_write=true;recording.active_unit=1;
+    recording.draws.clear();renderer.draw(voyage,voyage.flight(),size[0],size[1],532,false,1,0);
+    const auto& shown=renderer.last_stats();current_font=shown.font_texture;unsigned actual=0,foreground=0;
+    require(current_font&&recording.live[current_font]==3&&current_font!=previous_font,"new scene owns a live freshly-created font instead of a deleted prior name");
+    for(const auto& draw:recording.draws)if(draw.ui&&draw.texture0==current_font){
+     ++actual;require(draw.blend_standard&&!draw.depth&&!draw.depth_write&&draw.health_mode==0&&draw.sphere_uv==0&&draw.active_unit==0,"every contextual glyph restores alpha, texture, depth and sampling state after native/FX state");
+     if(draw.tint[3]==1)++foreground;
+    }
+    require(shown.prompt_candidate==level&&shown.prompt_glyphs==expected_glyphs&&actual==expected_glyphs*2&&foreground==expected_glyphs,"named or locked prompt accounts for real full-opacity foreground and shadow submissions");
+    require(shown.prompt_alpha==1&&shown.prompt_x>=0&&shown.prompt_x+shown.prompt_width<=416.f*size[0]/size[1],"named and locked prompts remain visible inside all supported viewport widths");
+   }
+   place(55);voyage.tick(1./60,{},false);require(voyage.candidate()==target,"a selected target remains stable inside its ten-unit hysteresis shell");
+   if(locked){
+    voyage.tick(1./60,{},true);require(voyage.phase()==Phase::FreeFlight&&voyage.target_level()==-1,"Triangle on the displayed unknown body cannot begin an approach");
+    available[unsigned(level)]=true;voyage.set_coordinates(available);voyage.tick(1./60,{},true);
+    require(voyage.phase()==Phase::FreeFlight&&voyage.candidate_unlocked(),"unlock while Triangle stays held does not manufacture an entry edge");
+    voyage.tick(1./60,{},false);
+   }
+   place(62);voyage.tick(1./60,{},false);recording.draws.clear();renderer.draw(voyage,voyage.flight(),1280,800,532,false,1,0);
+   require(!voyage.candidate()&&renderer.last_stats().prompt_candidate==-1&&renderer.last_stats().prompt_glyphs==0,"leaving hysteresis clears both controller target and old HUD submission");
+   place(49);voyage.tick(1./60,{},false);recording.draws.clear();renderer.draw(voyage,voyage.flight(),1280,800,532,false,1,0);
+   require(renderer.last_stats().prompt_candidate==level&&renderer.last_stats().prompt_alpha==1,"returning after a stale/locked context redraws the current enter command");
+   voyage.tick(1./60,{},true);
+   require(voyage.phase()==Phase::Approach&&voyage.target_level()==level&&renderer.last_stats().prompt_candidate==level,"Triangle commits the same named destination most recently submitted to the HUD");
+   recording.draws.clear();renderer.draw(voyage,voyage.flight(),1280,800,532,false,1,0);
+   require(renderer.last_stats().prompt_candidate==-1&&renderer.last_stats().prompt_glyphs==0,"approach removes the entry prompt rather than leaving the previous label");
+   for(int frame=0;frame<180;++frame)voyage.tick(1./60,{},true);
+   require(voyage.phase()==Phase::Arrival&&voyage.take_destination()==level&&voyage.arrival_complete(),"one held Triangle completes exactly the named route and clears it for the next scene");
+   renderer.close();require(live()==0&&recording.live[current_font]==0,"all font and scene resources are released after each named/locked route");previous_font=current_font;
+  }
  }
  {
   auto data=assets();SceneRenderer renderer(data);auto voyage=journey();

@@ -199,7 +199,7 @@ void ShipEffects::initialize(GlApi::GetProc loader,const ShipEffectsAssets& asse
         // Warm every ship-specific VAO and both optional material paths while
         // the owner is black. Uniform values/boost do not change the pipeline.
         CameraState camera{};
-        for(const auto& profile:ship_profiles)draw(outside_clip,identity,camera,profile.identity,1,0,1,-1);
+        for(std::size_t slot=0;slot<mounts_.size();++slot)draw_slot(outside_clip,identity,camera,slot,1,0,1,-1);
         draw(outside_clip,identity,camera,ShipIdentity::Green,0,0,0,.2f);
         stats_={};
     }catch(...){close();throw;}
@@ -211,12 +211,16 @@ void ShipEffects::draw(const Matrix& vp,const Matrix& model,const CameraState& c
     draw(vp,model,camera,*selected,boost,time,hit_flash,destruction);
 }
 void ShipEffects::draw(const Matrix& vp,const Matrix& model,const CameraState& camera,ShipIdentity selected,float boost,float time,float hit_flash,float destruction){
-    stats_={};
     const auto* profile=ship_profile(selected);
-    if(!initialized()||!profile||!finite_matrix(vp)||!finite_matrix(model)||!std::isfinite(time)||
+    if(!profile){stats_={};return;}
+    draw_slot(vp,model,camera,profile->slot,boost,time,hit_flash,destruction);
+}
+void ShipEffects::draw_slot(const Matrix& vp,const Matrix& model,const CameraState& camera,std::size_t slot,float boost,float time,float hit_flash,float destruction){
+    stats_={};
+    if(!initialized()||slot>=mounts_.size()||!finite_matrix(vp)||!finite_matrix(model)||!std::isfinite(time)||
        !finite(camera.position)||!std::isfinite(camera.yaw)||!std::isfinite(camera.pitch)||!std::isfinite(camera.roll)||!std::isfinite(destruction))return;
     const bool dying=destruction>=0;const float progress=bounded(destruction,0,1),hit=bounded(hit_flash,0,1);
-    const auto& mount=mounts_[profile->slot];
+    const auto& mount=mounts_[slot];
     const bool show_flame=!dying&&flame_.texture&&mount.count;
     const bool show_sprite=dying?(explosion_.texture&&progress<1):(hit_.texture&&hit>0);
     if(!show_flame&&!show_sprite)return;

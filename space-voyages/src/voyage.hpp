@@ -27,7 +27,10 @@ public:
     bool begin(DestinationRoute origin,const std::array<bool,19>& coordinates,int native_ship_class=531);
     bool begin(int origin,const std::array<bool,19>& coordinates,ShipIdentity);
     bool begin(DestinationRoute origin,const std::array<bool,19>& coordinates,ShipIdentity);
+    ShipIdentity boarded_ship()const noexcept{return boarded_ship_;}
     ShipIdentity ship_identity()const noexcept{return ship_identity_;}
+    bool select_ship(ShipIdentity)noexcept;
+    bool restore_departure_ship(ShipIdentity)noexcept;
     bool begin_space_entry();
     bool departure_complete();
     float space_entry_progress()const noexcept{return std::clamp(entry_time_/space_entry_duration,0.f,1.f);}
@@ -79,6 +82,7 @@ private:
     std::array<bool,19> coordinates_{};
     RouteAvailability route_availability_{};
     DestinationRoute origin_route_{},target_route_{};
+    ShipIdentity boarded_ship_=ShipIdentity::Green;
     ShipIdentity ship_identity_=ShipIdentity::Green;
     FlightController flight_;
     AsteroidLayout asteroid_layout_;

@@ -13,7 +13,7 @@ void require(bool ok,const char* why){++checks;if(!ok){std::fprintf(stderr,"dest
 openrac_mod* const owner=reinterpret_cast<openrac_mod*>(std::uintptr_t(0x1000));
 struct Host {
     static Host* active;
-    openrac_api api{};std::array<openrac_destination,257> worlds{};
+    ClientApi api{};std::array<openrac_destination,257> worlds{};
     openrac_destination campaign{},mounted{},target{};
     openrac_destination_context now{};
     openrac_destination_departure departure{};

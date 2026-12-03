@@ -1,0 +1,2680 @@
+diff --git a/launcher/core/src/hook_ids.json b/launcher/core/src/hook_ids.json
+index 47a3d6c50..dc7bb7f4f 100644
+--- a/launcher/core/src/hook_ids.json
++++ b/launcher/core/src/hook_ids.json
+@@ -29,6 +29,7 @@
+    "Hud_QuickSelect_Init": "rac1.hud.quick_select.init",
+    "Hud_QuickSelect_Update": "rac1.hud.quick_select.update",
+    "Item_Give": "rac1.item.give",
++   "Level_InitializeRuntime": "rac1.level.initialize_runtime",
+    "Level_LoadGameplay": "rac1.level.load_gameplay",
+    "Menu_EquippedPreview_Draw": "rac1.menu.equipped_preview.draw",
+    "Menu_EquippedPreview_Update": "rac1.menu.equipped_preview.update",
+@@ -698,6 +699,7 @@
+    "Save_UpdateState": "rac1.save.update_state",
+    "Ship_InitTransition": "rac1.ship.init_transition",
+    "Ship_TravelTo": "rac1.ship.travel_to",
++   "Space_Transition": "rac1.space.transition",
+    "UI_DrawSprite": "rac1.ui.sprite.draw",
+    "UI_IconFrame": "rac1.ui.icon_frame",
+    "Vendor_BuildItemList": "rac1.vendor.build_item_list",
+diff --git a/port/audio/transient_pcm.cpp b/port/audio/transient_pcm.cpp
+new file mode 100644
+index 000000000..9ab8fab91
+--- /dev/null
++++ b/port/audio/transient_pcm.cpp
+@@ -0,0 +1,103 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "audio/transient_pcm.h"
++#include <algorithm>
++#include <cmath>
++
++namespace openrac::audio {
++TransientPcm::Prepared TransientPcm::copy(const openrac_transient_audio_pcm* src){
++    if(!src||src->size<sizeof(*src)||!src->samples||!src->frames||src->sample_rate<8000||src->sample_rate>96000||
++       (src->channels!=1&&src->channels!=2)||src->frames>std::uint64_t(src->sample_rate)*600||
++       src->frames>byte_budget/(src->channels*sizeof(std::int16_t)))return {};
++    const auto end=src->loop_end_frame?src->loop_end_frame:src->frames;
++    if(end>src->frames||src->loop_begin_frame>=end)return {};
++    Prepared out;out.rate=src->sample_rate;out.channels=src->channels;out.frames=src->frames;
++    out.loop_begin=src->loop_begin_frame;out.loop_end=end;
++    out.samples.assign(src->samples,src->samples+std::size_t(src->frames*src->channels));return out;
++}
++bool TransientPcm::begin(const void* owner)noexcept{
++    if(!owner||owner_)return false;owner_=owner;paused_=takeover_=false;rendered_frames_=nonzero_frames_=0;peak_=0;return true;
++}
++void TransientPcm::end(const void* owner)noexcept{
++    if(!owns(owner))return;
++    voices_={};for(auto& c:clips_){c.id=0;c.pcm=Prepared{};}bytes_=0;owner_=nullptr;paused_=takeover_=false;
++}
++std::uint32_t TransientPcm::id()noexcept{if(!next_id_)++next_id_;return next_id_++;}
++TransientPcm::Clip* TransientPcm::clip(std::uint32_t value)noexcept{
++    if(!value)return nullptr;for(auto& c:clips_)if(c.id==value)return &c;return nullptr;
++}
++std::uint32_t TransientPcm::create(const void* owner,Prepared pcm){
++    const auto bytes=pcm.samples.size()*sizeof(std::int16_t);
++    if(!owns(owner)||pcm.samples.empty()||!pcm.frames||pcm.rate<8000||pcm.rate>96000||
++       (pcm.channels!=1&&pcm.channels!=2)||pcm.frames>std::uint64_t(pcm.rate)*600||
++       pcm.frames>byte_budget/(pcm.channels*sizeof(std::int16_t))||pcm.samples.size()!=pcm.frames*pcm.channels||
++       pcm.loop_begin>=pcm.loop_end||pcm.loop_end>pcm.frames||bytes>byte_budget-bytes_)return 0;
++    for(auto& c:clips_)if(!c.id){c.pcm=std::move(pcm);c.id=id();bytes_+=bytes;return c.id;}return 0;
++}
++bool TransientPcm::release(const void* owner,std::uint32_t value)noexcept{
++    if(!owns(owner))return false;auto* c=clip(value);if(!c)return false;
++    for(auto& v:voices_)if(v.clip==value)v={};bytes_-=c->pcm.samples.size()*sizeof(std::int16_t);*c={};return true;
++}
++bool TransientPcm::valid(const openrac_transient_audio_params* p)noexcept{
++    return p&&p->size>=sizeof(*p)&&!(p->flags&~std::uint32_t(OPENRAC_TRANSIENT_AUDIO_LOOP|OPENRAC_TRANSIENT_AUDIO_PAUSED))&&
++        p->group<=1&&std::isfinite(p->gain)&&p->gain>=0&&p->gain<=4&&std::isfinite(p->pitch)&&p->pitch>=.25f&&p->pitch<=4&&
++        std::isfinite(p->pan)&&p->pan>=-1&&p->pan<=1;
++}
++std::uint32_t TransientPcm::play(const void* owner,std::uint32_t value,const openrac_transient_audio_params* params)noexcept{
++    auto* c=clip(value);if(!owns(owner)||!c||!valid(params))return 0;
++    for(auto& v:voices_)if(!v.id){v={id(),value,std::size_t(c-clips_.data()),0,*params};takeover_=true;return v.id;}return 0;
++}
++bool TransientPcm::set(const void* owner,std::uint32_t value,const openrac_transient_audio_params* params)noexcept{
++    if(!owns(owner)||!value||!valid(params))return false;
++    for(auto& v:voices_)if(v.id==value){v.params=*params;return true;}return false;
++}
++bool TransientPcm::stop(const void* owner,std::uint32_t value)noexcept{
++    if(!owns(owner))return false;bool found=value==0;
++    for(auto& v:voices_)if(!value||v.id==value){found=found||v.id!=0;v={};}return found;
++}
++bool TransientPcm::pause(const void* owner,bool value)noexcept{if(!owns(owner))return false;paused_=value;return true;}
++bool TransientPcm::playing(const void* owner,std::uint32_t value)const noexcept{
++    if(!owns(owner)||!value)return false;for(const auto& v:voices_)if(v.id==value)return true;return false;
++}
++std::size_t TransientPcm::clips()const noexcept{std::size_t n=0;for(const auto& c:clips_)n+=c.id!=0;return n;}
++std::size_t TransientPcm::voices()const noexcept{std::size_t n=0;for(const auto& v:voices_)n+=v.id!=0;return n;}
++bool TransientPcm::stats(const void* owner,openrac_transient_audio_stats* out)const noexcept{
++    if(!owns(owner)||!out||out->size<sizeof(*out))return false;
++    *out={sizeof(*out),std::uint32_t(clips()),std::uint32_t(voices()),std::uint32_t(paused_),rendered_frames_,nonzero_frames_,peak_};return true;
++}
++void TransientPcm::render(std::span<std::int16_t> out,const std::array<std::int32_t,2>& master)noexcept{
++    mix(out,master,false,1.f);
++}
++void TransientPcm::render_add(std::span<std::int16_t> out,const std::array<std::int32_t,2>& master,float gain)noexcept{
++    mix(out,master,true,gain);
++}
++void TransientPcm::mix(std::span<std::int16_t> out,const std::array<std::int32_t,2>& master,bool additive,float bus_gain)noexcept{
++    if(!takeover_)return;
++    rendered_frames_+=out.size()/2;if(!additive)std::fill(out.begin(),out.end(),std::int16_t(0));if(paused_)return;
++    const auto group_gain=[](std::int32_t m){const double g=std::clamp(double(m)/1024.,0.,4.);return g*g;};
++    const std::array<double,2> gains{group_gain(master[0]),group_gain(master[1])};
++    for(std::size_t f=0;f+1<out.size();f+=2){double left=0,right=0;
++        for(auto& v:voices_)if(v.id&&!(v.params.flags&OPENRAC_TRANSIENT_AUDIO_PAUSED)){
++            const auto& c=clips_[v.clip_slot];if(c.id!=v.clip){v={};continue;}const auto& pcm=c.pcm;
++            const bool loop=(v.params.flags&OPENRAC_TRANSIENT_AUDIO_LOOP)!=0;
++            const auto end=loop?pcm.loop_end:pcm.frames;
++            if(v.position>=double(end)){
++                if(!loop){v={};continue;}
++                v.position=double(pcm.loop_begin)+std::fmod(v.position-double(pcm.loop_begin),double(end-pcm.loop_begin));
++            }
++            const auto at=std::uint64_t(v.position),next=at+1<end?at+1:loop?pcm.loop_begin:at;
++            const double fraction=v.position-double(at),gain=double(v.params.gain)*gains[v.params.group]*bus_gain;
++            const auto sample=[&](std::uint32_t channel){const auto a=pcm.samples[std::size_t(at*pcm.channels+channel)],b=pcm.samples[std::size_t(next*pcm.channels+channel)];return double(a)+(double(b)-a)*fraction;};
++            left+=sample(0)*gain*(v.params.pan>0?1-v.params.pan:1);
++            right+=sample(pcm.channels==2?1:0)*gain*(v.params.pan<0?1+v.params.pan:1);
++            v.position+=double(pcm.rate)/48000.*v.params.pitch;
++            if(!loop&&v.position>=double(pcm.frames))v={};
++        }
++        const auto bus_left=std::int16_t(std::clamp(left,-32768.,32767.));
++        const auto bus_right=std::int16_t(std::clamp(right,-32768.,32767.));
++        out[f]=std::int16_t(std::clamp(left+(additive?out[f]:0),-32768.,32767.));
++        out[f+1]=std::int16_t(std::clamp(right+(additive?out[f+1]:0),-32768.,32767.));
++        if(bus_left||bus_right)++nonzero_frames_;
++        peak_=std::max(peak_,float(std::max(std::abs(int(bus_left)),std::abs(int(bus_right))))/32768.f);
++    }
++}
++}
+diff --git a/port/audio/transient_pcm.h b/port/audio/transient_pcm.h
+new file mode 100644
+index 000000000..0dec1b053
+--- /dev/null
++++ b/port/audio/transient_pcm.h
+@@ -0,0 +1,61 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++#include <array>
++#include <cstdint>
++#include <span>
++#include <vector>
++#include "openrac/space_scene.h"
++
++namespace openrac::audio {
++// A bounded PCM bus in the existing sound engine, not a device or game driver.
++// Like SoundPlayer, calls and render are serialized by sound_engine's g_lock.
++class TransientPcm final {
++public:
++    static constexpr std::size_t clip_capacity=16,voice_capacity=64;
++    static constexpr std::size_t byte_budget=256u*1024*1024;
++    struct Prepared {
++        std::vector<std::int16_t> samples;
++        std::uint32_t rate{},channels{};
++        std::uint64_t frames{},loop_begin{},loop_end{};
++    };
++    // Copy may allocate; run it outside the realtime mixer's lock, then adopt.
++    static Prepared copy(const openrac_transient_audio_pcm*);
++    bool begin(const void* owner)noexcept;
++    void end(const void* owner)noexcept;
++    std::uint32_t create(const void* owner,Prepared);
++    bool release(const void* owner,std::uint32_t clip)noexcept;
++    std::uint32_t play(const void* owner,std::uint32_t clip,const openrac_transient_audio_params*)noexcept;
++    bool set(const void* owner,std::uint32_t voice,const openrac_transient_audio_params*)noexcept;
++    bool stop(const void* owner,std::uint32_t voice)noexcept;
++    bool pause(const void* owner,bool paused)noexcept;
++    bool playing(const void* owner,std::uint32_t voice)const noexcept;
++    bool stats(const void* owner,openrac_transient_audio_stats*)const noexcept;
++    bool owns(const void* owner)const noexcept{return owner&&owner==owner_;}
++    bool bound()const noexcept{return owner_!=nullptr;}
++    bool takeover()const noexcept{return takeover_;}
++    // Replaces native audio only after this scene first plays PCM. The native
++    // SoundPlayer and native stream positions stay untouched during takeover.
++    void render(std::span<std::int16_t> stereo,const std::array<std::int32_t,2>& master)noexcept;
++    // Same bounded voices and native volume groups, added to an existing device
++    // buffer. This does not acquire or replace a native/resident audio context.
++    void render_add(std::span<std::int16_t> stereo,const std::array<std::int32_t,2>& master,float gain=1.f)noexcept;
++    std::size_t bytes()const noexcept{return bytes_;}
++    std::size_t clips()const noexcept;
++    std::size_t voices()const noexcept;
++private:
++    struct Clip {std::uint32_t id{};Prepared pcm;};
++    struct Voice {std::uint32_t id{},clip{};std::size_t clip_slot{};double position{};openrac_transient_audio_params params{};};
++    std::array<Clip,clip_capacity> clips_{};
++    std::array<Voice,voice_capacity> voices_{};
++    const void* owner_{};
++    std::size_t bytes_{};
++    std::uint32_t next_id_=1;
++    bool paused_{},takeover_{};
++    std::uint64_t rendered_frames_{},nonzero_frames_{};
++    float peak_{};
++    static bool valid(const openrac_transient_audio_params*)noexcept;
++    std::uint32_t id()noexcept;
++    Clip* clip(std::uint32_t)noexcept;
++    void mix(std::span<std::int16_t>,const std::array<std::int32_t,2>&,bool additive,float gain)noexcept;
++};
++}
+diff --git a/port/cmake/Games.cmake b/port/cmake/Games.cmake
+index beda38e69..2f0e6bacc 100644
+--- a/port/cmake/Games.cmake
++++ b/port/cmake/Games.cmake
+@@ -37,6 +37,11 @@ set(OPENRAC_GAME_C_FLAGS -fno-strict-aliasing -fwrapv -fsigned-char -ffp-contrac
+ file(GLOB openrac_game_common_sources CONFIGURE_DEPENDS "${OPENRAC_GAME_DIR}/common/lib/*.c"
+      "${OPENRAC_GAME_DIR}/common/lib/*.cpp")
+ add_library(openrac_game_common STATIC ${openrac_game_common_sources})
++target_sources(openrac_audio PRIVATE "${PROJECT_SOURCE_DIR}/audio/transient_pcm.cpp")
++target_include_directories(openrac_audio PRIVATE "${OPENRAC_GAME_DIR}/common/include" "${PROJECT_SOURCE_DIR}/../sdk/include")
++target_sources(openrac_game_common PRIVATE "${OPENRAC_GAME_DIR}/common/space_scene.cpp")
++target_include_directories(openrac_game_common PRIVATE "${OPENRAC_GAME_DIR}/common" "${PROJECT_SOURCE_DIR}/../sdk/include")
++
+ target_include_directories(openrac_game_common PUBLIC "${OPENRAC_GAME_DIR}/common/include")
+ # openrac_ps2float: the console's float arithmetic, for the functions hostgen.json "ps2_float" names
+ # and the port's own C that computes as the console does (openrac/ps2float.h).
+diff --git a/port/game/common/frontend/frame.cpp b/port/game/common/frontend/frame.cpp
+index cadbd6d9d..cd831c7ca 100644
+--- a/port/game/common/frontend/frame.cpp
++++ b/port/game/common/frontend/frame.cpp
+@@ -13,6 +13,17 @@
+ // (state.h).
+ 
+ #include <algorithm>
++#include <thread>
++#include "openrac/space_scene.h"
++#include "renderer/gl/gl.h"
++#include "renderer/gl/shader.h"
++#include "platform/clock.h"
++#include "program/program.h"
++#include "scene/screenshot.h"
++#include "renderer/frame/colour_graph_backend.h"
++#include "frame_pacing.h"
++#include "game/common/frontend/transient_pacing.h"
++#include "game/common/space_scene.h"
+ #include <array>
+ #include <bit>
+ #include <cmath>
+@@ -722,7 +733,7 @@ namespace {
+ 
+ // Reads the window's events: the game's input from them, the window's own keys, the overlay's
+ // and the debug menu's, then the settings their menus changed. False once the window was closed.
+-bool read_window_events() {
++bool read_window_events(bool transient = false) {
+     SDL_Event event;
+     while (platform::poll_event(event)) {
+         if (event.type == SDL_EVENT_QUIT) {
+@@ -754,7 +765,7 @@ bool read_window_events() {
+     }
+     debug_menu::update(openrac_game_loaded_overlay(), g->index);
+     // A start or travel a mod asked for (interface 1.8), where the developer menu starts a level.
+-    mods::play_update();
++    if(!transient)mods::play_update();
+     debug_overlay::meat_proxy_review_update();
+     // The mods' entries go after the Planets entry debug_menu put in the same list (mod_menu.h).
+     mod_menu::update(openrac_game_loaded_overlay());
+@@ -3521,4 +3532,401 @@ bool keep_picture() {
+     return !g->render_failed;
+ }
+ 
++namespace {
++template<class Draw> void transient_draw(Draw&& draw) {
++#if defined(OPENRAC_VULKAN)
++    if(gl::is_vulkan()){
++        const auto result=renderer::backend::record_bound_raster("temporary scene draw",draw);
++        if(!result)throw std::runtime_error(result.error().message);
++        return;
++    }
++#endif
++    draw();
++}
++void transient_draw_arrays(gl::GLenum mode,gl::GLint first,gl::GLsizei count){
++    transient_draw([&]{gl::glDrawArrays(mode,first,count);});
++}
++void transient_draw_elements(gl::GLenum mode,gl::GLsizei count,gl::GLenum type,const void* indices){
++    transient_draw([&]{gl::glDrawElements(mode,count,type,indices);});
++}
++void transient_draw_arrays_instanced(gl::GLenum mode,gl::GLint first,gl::GLsizei count,gl::GLsizei instances){
++    transient_draw([&]{gl::glDrawArraysInstanced(mode,first,count,instances);});
++}
++void transient_draw_elements_instanced(gl::GLenum mode,gl::GLsizei count,gl::GLenum type,const void* indices,gl::GLsizei instances){
++    transient_draw([&]{gl::glDrawElementsInstanced(mode,count,type,indices,instances);});
++}
++}
++
++void* transient_gl_proc(const char* name) {
++    if (!name) {
++        return nullptr;
++    }
++    if(!std::strcmp(name,"glDrawArrays"))return reinterpret_cast<void*>(&transient_draw_arrays);
++    if(!std::strcmp(name,"glDrawElements"))return reinterpret_cast<void*>(&transient_draw_elements);
++    if(!std::strcmp(name,"glDrawArraysInstanced"))return reinterpret_cast<void*>(&transient_draw_arrays_instanced);
++    if(!std::strcmp(name,"glDrawElementsInstanced"))return reinterpret_cast<void*>(&transient_draw_elements_instanced);
++#define TRANSIENT_GL_PROC(ret, symbol, params)                                                     \
++    if (std::strcmp(name, #symbol) == 0)                                                           \
++        return reinterpret_cast<void*>(gl::symbol);
++    OPENRAC_GL_FUNCTIONS(TRANSIENT_GL_PROC)
++    OPENRAC_GL_DESKTOP_FUNCTIONS(TRANSIENT_GL_PROC)
++#undef TRANSIENT_GL_PROC
++    return nullptr;
++}
++
++namespace {
++
++// Native fades and incomplete display lists resume from the picture shown last. The temporary
++// scene owns a separate target, so hand that picture to every native retained surface before
++// returning. A textured draw also reaches multisampled native targets and differing render scales;
++// a single-sample framebuffer blit cannot do both.
++void retain_transient_picture(const renderer::FrameBuffer& picture) {
++    using namespace gl;
++    std::string error;
++    if (!g->render.frame.id() && !g->render.frame.create(picture.width(), picture.height(), error)) {
++        throw std::runtime_error(error);
++    }
++    const int width = g->render.frame.width(), height = g->render.frame.height();
++    if ((g->render.last_world.width() != width || g->render.last_world.height() != height)
++        && !g->render.last_world.create(width, height, error)) {
++        throw std::runtime_error(error);
++    }
++    renderer::Shader copy;
++    constexpr auto vertex = R"(#version 410 core
++out vec2 uv;
++void main() {
++    vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
++    uv = corner;
++    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
++})";
++    constexpr auto fragment = R"(#version 410 core
++in vec2 uv;
++uniform sampler2D tex_T0;
++out vec4 colour;
++void main() { colour = texture(tex_T0, uv); }
++)";
++    if (!copy.build("transient handoff", vertex, fragment, error)) {
++        throw std::runtime_error(error);
++    }
++    // Resolve before binding its texture: Vulkan's multisample-to-texture path finalizes it here.
++    picture.resolved();
++    unsigned vao = 0;
++    glGenVertexArrays(1, &vao);
++    glBindVertexArray(vao);
++    glDisable(GL_DEPTH_TEST);
++    glDisable(GL_STENCIL_TEST);
++    glDisable(GL_BLEND);
++    glDisable(GL_CULL_FACE);
++    glDisable(GL_SCISSOR_TEST);
++    glDepthMask(GL_FALSE);
++    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    glActiveTexture(GL_TEXTURE0);
++    glBindSampler(0, 0);
++    glBindTexture(GL_TEXTURE_2D, picture.colour_texture());
++    copy.use();
++    const auto draw = [](unsigned target, int w, int h) {
++        glBindFramebuffer(GL_FRAMEBUFFER, target);
++        glViewport(0, 0, w, h);
++        transient_draw_arrays(GL_TRIANGLES, 0, 3);
++    };
++    draw(g->render.frame.id(), width, height);
++    draw(g->render.last_world.id(), width, height);
++    // A menu may have already read the previous frame into its own texture.
++    const auto& snapshot = renderer::g_frame_snapshot;
++    if (snapshot.texture != 0 && snapshot.width > 0 && snapshot.height > 0) {
++        unsigned target = 0;
++        glGenFramebuffers(1, &target);
++        glBindFramebuffer(GL_FRAMEBUFFER, target);
++        glFramebufferTexture2D(
++            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, snapshot.texture, 0
++        );
++        draw(target, snapshot.width, snapshot.height);
++        glBindFramebuffer(GL_FRAMEBUFFER, 0);
++        glDeleteFramebuffers(1, &target);
++    }
++    glBindVertexArray(0);
++    glDeleteVertexArrays(1, &vao);
++    glDepthMask(GL_TRUE);
++    g->render.hold_last_world = false;
++    g->render.last_tick_menu = false;
++    g->render.last_world_tick = g->index;
++    if (g->render.temporal) {
++        g->render.temporal->reset();
++    }
++}
++
++}  // namespace
++
++int transient_run(const openrac_transient_source* source) {
++    if (!g || !source || !source->tick || (!source->draw && !source->draw_interpolated)
++        || !finish_render()) {
++        return OPENRAC_HOOK_UNKNOWN;
++    }
++    bool leave = false;
++    int result = OPENRAC_HOOK_OK;
++    {
++        renderer::FrameBuffer target;
++
++        struct Closing {
++            const openrac_transient_source* source;
++
++            void run() {
++                const auto* saved = std::exchange(source, nullptr);
++                if (saved && saved->closing) {
++                    try {
++                        saved->closing(saved->user);
++                    } catch (...) {
++                        log::error("transient scene cleanup threw an exception");
++                    }
++                }
++            }
++
++            ~Closing() { run(); }
++        } closing{source};
++
++        using Clock = std::chrono::steady_clock;
++        using Seconds = std::chrono::duration<double>;
++        const auto origin = Clock::now();
++        auto sampled = origin, next_render = origin, last_present = origin;
++        TransientClock simulation;
++        const bool uncapped = env::flag(env::Var::Uncapped);
++        const bool interpolate = source->draw_interpolated && !one_frame_a_tick()
++                                 && settings::get().frame_rate != settings::FrameRate::Original;
++        const double refresh = g->window->refresh_rate();
++        const auto& options = settings::get();
++        const double asked =
++            options.frame_rate == settings::FrameRate::Capped
++                ? std::clamp(options.frame_cap, settings::kFrameCapMin, settings::kFrameCapMax)
++                : 0;
++        double cap = frame_pacing::limit(
++            asked,
++            options.frame_rate == settings::FrameRate::Display,
++            g->swap != platform::SwapInterval::Immediate,
++            refresh > 20 ? 1.0 / refresh : 0
++        );
++        if (!interpolate) {
++            cap = cap > 0 ? std::min(cap, 60.0) : 60.0;
++        }
++        const auto render_step =
++            cap > 0 ? std::chrono::duration_cast<Clock::duration>(Seconds(1.0 / cap))
++                    : Clock::duration{};
++        std::unique_ptr<std::FILE, decltype(&std::fclose)> trace(nullptr, &std::fclose);
++        if (const char* path = std::getenv("SPACE_VOYAGES_SCENE_TRACE"); path && *path) {
++            trace.reset(std::fopen(path, "w"));
++            if (trace) {
++                std::setvbuf(trace.get(), nullptr, _IOFBF, 65536);
++                std::fprintf(
++                    trace.get(),
++                    "present,tick,elapsed_ms,dt_ms,ticks,alpha,events_ms,tick_ms,draw_ms,present_"
++                    "ms,wait_ms,late_ms\n"
++                );
++            }
++        }
++        std::uint64_t presents = 0, index = g->index, last_draw = UINT64_MAX;
++        unsigned ticks_since_draw = 0, between_index = 0;
++        double events_ms = 0, tick_ms = 0, wait_ms = 0;
++        const auto millis = [](auto d) {
++            return std::chrono::duration<double, std::milli>(d).count();
++        };
++        log::info(
++            "transient pacing: simulation60Hz, render cap{}Hz, interpolation{}, uncapped{}",
++            cap,
++            interpolate,
++            uncapped
++        );
++        bool presented = false;
++        static const std::uint64_t shot_from = env_frame(env::Var::ShotFrom).value_or(0);
++        try {
++            for (;;) {
++                const auto started = Clock::now();
++                if (uncapped) {
++                    if (!simulation.due()) {
++                        simulation.advance(TransientClock::step);
++                    }
++                } else {
++                    simulation.advance(Seconds(started - sampled).count());
++                }
++                sampled = started;
++                const auto events_started = Clock::now();
++                if (!read_window_events(true)) {
++                    leave = true;
++                    break;
++                }
++                program::watch_sound();
++                events_ms += millis(Clock::now() - events_started);
++                bool finished = false;
++                while (simulation.due()) {
++                    std::uint16_t buttons = 0xffff;
++                    std::uint8_t analog[4]{128, 128, 128, 128};
++                    pad(0, &buttons, analog);
++                    const auto tick_started = Clock::now();
++                    const int running =
++                        source->tick(source->user, 1.f / 60.f, std::uint16_t(~buttons), analog);
++                    tick_ms += millis(Clock::now() - tick_started);
++                    if (!running) {
++                        finished = true;
++                        break;
++                    }
++                    simulation.tick();
++                    index = g->index++;
++                    ++program::g_frame;
++                    program::audio_tick();
++                    ++ticks_since_draw;
++                    if (program::g_options.frames >= 0
++                        && program::g_frame >= program::g_options.frames) {
++                        leave = true;
++                        break;
++                    }
++                    if (uncapped) {
++                        break;
++                    }
++                }
++                if (finished) {
++                    break;
++                }
++                const auto now = Clock::now();
++                const bool render_due = uncapped || cap <= 0 || now >= next_render;
++                if (render_due && (interpolate || ticks_since_draw > 0)) {
++                    const auto draw_started = Clock::now();
++                    int ww = 0, wh = 0;
++                    g->window->drawable_size(ww, wh);
++                    if (ww <= 0 || wh <= 0) {
++                        std::this_thread::sleep_for(std::chrono::milliseconds(16));
++                        continue;
++                    }
++                    const float aspect = picture_aspect(ww, wh);
++                    int width = ww, height = wh;
++                    if (float(width) / float(height) > aspect) {
++                        width = std::clamp(int(std::lround(float(height) * aspect)), 1, ww);
++                    } else {
++                        height = std::clamp(int(std::lround(float(width) / aspect)), 1, wh);
++                    }
++                    if (target.width() != width || target.height() != height) {
++                        std::string error;
++                        if (!target.create(width, height, error)) {
++                            log::error("transient scene framebuffer: {}", error);
++                            result = OPENRAC_HOOK_UNKNOWN;
++                            break;
++                        }
++                    }
++                    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, target.id());
++                    gl::glViewport(0, 0, width, height);
++                    gl::glDisable(gl::GL_SCISSOR_TEST);
++                    gl::glDepthMask(gl::GL_TRUE);
++                    gl::glClearDepth(1.0);
++                    gl::glClearColor(0.f, 0.f, 0.f, 1.f);
++                    gl::glClear(gl::GL_COLOR_BUFFER_BIT | gl::GL_DEPTH_BUFFER_BIT);
++                    const float alpha = interpolate ? simulation.alpha() : 1.f;
++                    if (source->draw_interpolated) {
++                        source->draw_interpolated(source->user, width, height, alpha);
++                    } else {
++                        source->draw(source->user, width, height);
++                    }
++                    const bool first = last_draw != index;
++                    between_index = first ? 0 : between_index + 1;
++                    last_draw = index;
++                    if ((first || env::flag(env::Var::ShotBetween)) && shots().due(index)
++                        && index >= shot_from) {
++                        const std::string path =
++                            shots().prefix + std::to_string(index)
++                            + (first ? std::string() : "_b" + std::to_string(between_index))
++                            + ".png";
++                        scene::write_png(path, width, height, target.read_rgba());
++                        log::info("transient frame {} written to {}", index, path);
++                    }
++                    const auto present_started = Clock::now();
++                    present(target.resolved(), width, height, ww, wh, false, aspect);
++                    draw_touch_pad(ww, wh);
++                    g->window->swap();
++                    presented = true;
++                    const auto shown = Clock::now();
++                    if (trace) {
++                        std::fprintf(
++                            trace.get(),
++                            "%llu,%llu,%.6f,%.6f,%u,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",
++                            (unsigned long long)presents,
++                            (unsigned long long)simulation.ticks(),
++                            millis(shown - origin),
++                            millis(shown - last_present),
++                            ticks_since_draw,
++                            alpha,
++                            events_ms,
++                            tick_ms,
++                            millis(present_started - draw_started),
++                            millis(shown - present_started),
++                            wait_ms,
++                            std::max(0.0, millis(draw_started - next_render))
++                        );
++                    }
++                    ++presents;
++                    last_present = shown;
++                    ticks_since_draw = 0;
++                    events_ms = tick_ms = wait_ms = 0;
++                    if (cap > 0) {
++                        next_render =
++                            transient_next_render(next_render, draw_started, shown, render_step);
++                    }
++                }
++                if (leave) {
++                    break;
++                }
++                if (!uncapped) {
++                    auto due = sampled
++                               + std::chrono::duration_cast<Clock::duration>(
++                                   Seconds(simulation.until_tick())
++                               );
++                    if (interpolate || ticks_since_draw > 0) {
++                        due = cap > 0 ? std::min(due, next_render) : Clock::now();
++                    }
++                    const auto wait_started = Clock::now();
++                    if (due > wait_started) {
++                        const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                            due - wait_started
++                        ).count();
++                        if (remaining > 0) {
++                            platform::sleep_ns(static_cast<platform::Nanoseconds>(remaining));
++                        }
++                    }
++                    wait_ms += millis(Clock::now() - wait_started);
++                }
++            }
++        } catch (const std::exception& error) {
++            log::error("transient scene: {}", error.what());
++            result = OPENRAC_HOOK_UNKNOWN;
++        } catch (...) {
++            log::error("transient scene: unknown callback exception");
++            result = OPENRAC_HOOK_UNKNOWN;
++        }
++        if (presented && !leave) {
++            try {
++                retain_transient_picture(target);
++            } catch (const std::exception& error) {
++                log::error("transient scene handoff: {}", error.what());
++                result = OPENRAC_HOOK_UNKNOWN;
++            }
++        }
++        closing.run();
++        space_scene::finish_audio();
++        gl::glBindVertexArray(0);
++        gl::glUseProgram(0);
++        gl::glActiveTexture(gl::GL_TEXTURE0);
++        gl::glBindTexture(gl::GL_TEXTURE_2D, 0);
++        gl::glBindSampler(0, 0);
++        gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
++        gl::glDepthMask(gl::GL_TRUE);
++        gl::glClearDepth(0.0);
++        gl::glDepthFunc(gl::GL_GREATER);
++        gl::glDisable(gl::GL_SCISSOR_TEST);
++        gl::glDisable(gl::GL_BLEND);
++        // Never interpolate the last native frame across time spent in the scene.
++        g->prepared_tick.reset();
++        g->kept->has_prev_state = false;
++        program::g_next_frame = {};
++    }
++    if (leave) {
++        program::leave();
++    }
++    return result;
++}
++
+ }  // namespace openrac::frontend
+diff --git a/port/game/common/frontend/transient_pacing.h b/port/game/common/frontend/transient_pacing.h
+new file mode 100644
+index 000000000..f7675341e
+--- /dev/null
++++ b/port/game/common/frontend/transient_pacing.h
+@@ -0,0 +1,48 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdint>
++
++namespace openrac::frontend {
++// Simulation is independent of presentation. Long stalls discard wall time beyond100ms;
++// each accepted update remains exactly one native60Hz tick, with at most6catch-up ticks.
++class TransientClock {
++public:
++    static constexpr double step = 1.0 / 60.0;
++
++    void advance(double elapsed) {
++        accumulator_ = std::min(.1, accumulator_ + std::clamp(elapsed, 0.0, .1));
++    }
++
++    bool due() const { return accumulator_ + 1e-12 >= step; }
++
++    void tick() {
++        accumulator_ = std::max(0.0, accumulator_ - step);
++        ++ticks_;
++    }
++
++    float alpha() const {
++        return ticks_ < 2 ? 1.f : float(std::clamp(accumulator_ / step, 0.0, 1.0));
++    }
++
++    double until_tick() const { return std::max(0.0, step - accumulator_); }
++
++    std::uint64_t ticks() const { return ticks_; }
++
++private:
++    double accumulator_ = step;
++    std::uint64_t ticks_ = 0;
++};
++
++inline std::chrono::steady_clock::time_point transient_next_render(
++    std::chrono::steady_clock::time_point previous,
++    std::chrono::steady_clock::time_point started,
++    std::chrono::steady_clock::time_point finished,
++    std::chrono::steady_clock::duration step
++) {
++    const auto due = previous.time_since_epoch().count() == 0 ? started + step : previous + step;
++    return finished > due + step ? finished : due;
++}
++}  // namespace openrac::frontend
+diff --git a/port/game/common/include/openrac/sound_engine.h b/port/game/common/include/openrac/sound_engine.h
+index fa8f1a642..e176a9313 100644
+--- a/port/game/common/include/openrac/sound_engine.h
++++ b/port/game/common/include/openrac/sound_engine.h
+@@ -111,6 +111,21 @@ size_t openrac_sound_snapshot_size(void);
+ int openrac_sound_snapshot_save(void* output, size_t capacity);
+ int openrac_sound_snapshot_load(const void* input, size_t size);
+ 
++struct openrac_transient_audio_pcm;
++struct openrac_transient_audio_params;
++struct openrac_transient_audio_stats;
++int openrac_transient_audio_begin(const void* owner);
++void openrac_transient_audio_end(const void* owner);
++uint32_t openrac_transient_audio_create(const void* owner, const struct openrac_transient_audio_pcm*);
++int openrac_transient_audio_release(const void* owner, uint32_t clip);
++uint32_t openrac_transient_audio_play(const void* owner, uint32_t clip, const struct openrac_transient_audio_params*);
++int openrac_transient_audio_set(const void* owner, uint32_t voice, const struct openrac_transient_audio_params*);
++int openrac_transient_audio_stop(const void* owner, uint32_t voice);
++int openrac_transient_audio_pause(const void* owner, int paused);
++int openrac_transient_audio_playing(const void* owner, uint32_t voice);
++int openrac_transient_audio_get_stats(const void* owner, struct openrac_transient_audio_stats*);
++
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/port/game/common/include/openrac/space_scene.h b/port/game/common/include/openrac/space_scene.h
+new file mode 100644
+index 000000000..bc647a075
+--- /dev/null
++++ b/port/game/common/include/openrac/space_scene.h
+@@ -0,0 +1,107 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <openrac/openrac_mod.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++// Private, independently versioned transport. Never appended to openrac_api.
++// The public SDK table stays byte-for-byte upstream-compatible.
++#if OPENRAC_MOD_API_MINOR >= 20
++typedef struct openrac_transient_source {
++    uint32_t size;
++    void* user;
++    int (*tick)(void* user, float seconds, uint16_t held, const uint8_t analog[4]);
++    void (*draw)(void* user, int width, int height);
++    void (*closing)(void* user);
++    /* Since1.12, optional: render between fixed ticks. alpha blends the owner's previous and
++     * current tick snapshots(0..1); first state and Original/Uncapped drawing use1. */
++    void (*draw_interpolated)(void* user, int width, int height, float alpha);
++} openrac_transient_source;
++
++/* Since1.13: PCM owned by the current temporary scene. Create copies signed16
++ * interleaved samples (mono/stereo,8000..96000Hz). frames counts channel frames,
++ * not individual samples. At most16 clips,64 voices,256MiB total;600s per clip.
++ * No native overlay, game-memory write or separate sound device is involved. */
++typedef struct openrac_transient_audio_pcm {
++    uint32_t size;
++    uint32_t sample_rate;
++    uint32_t channels;
++    const int16_t* samples;
++    uint64_t frames;
++    uint64_t loop_begin_frame;
++    uint64_t loop_end_frame; /*exclusive;0 means frames. Intro[0,begin) plays once. */
++} openrac_transient_audio_pcm;
++enum {
++    OPENRAC_TRANSIENT_AUDIO_LOOP = 1,
++    OPENRAC_TRANSIENT_AUDIO_PAUSED = 2,
++    OPENRAC_TRANSIENT_AUDIO_EFFECTS = 0,
++    OPENRAC_TRANSIENT_AUDIO_MUSIC = 1
++};
++typedef struct openrac_transient_audio_params {
++    uint32_t size;
++    uint32_t flags; /* LOOP/PAUSED only */
++    uint32_t group; /* EFFECTS or MUSIC, the game's existing volume groups */
++    float gain;    /*0..4,1=original PCM gain */
++    float pitch;   /*.25..4,1=original sample rate */
++    float pan;     /*-1left..0center..1right, centered stereo preserved */
++} openrac_transient_audio_params;
++typedef struct openrac_transient_audio_stats {
++    uint32_t size;
++    uint32_t clips, voices, paused;
++    uint64_t rendered_frames, nonzero_frames;
++    float peak; /*0..1, mixed PCM after native groups BEFORE global output gain */
++} openrac_transient_audio_stats;
++
++/* Since1.14: an installed destination is distinct from its native template.
++ * Handles are opaque and valid only with their registry_generation. They are
++ * never menu rows, save IDs, guest levels or logical-world authentication. */
++#define OPENRAC_DESTINATION_CAMPAIGN 1u
++#define OPENRAC_DESTINATION_ADDED 2u
++typedef struct openrac_destination {
++    uint32_t size, kind;
++    uint64_t handle, registry_generation;
++    int32_t native_level;
++    uint32_t reserved;
++    char manifest_id[128]; /* empty for an original campaign destination */
++    char name[128];
++} openrac_destination;
++typedef struct openrac_destination_context {
++    uint32_t size, native_generation;
++    uint64_t handoff_id; /*0 outside the native continuation after take-off */
++    openrac_destination origin;
++} openrac_destination_context;
++typedef struct openrac_destination_departure {
++    uint32_t size, native_generation;
++    uint64_t registry_generation, origin_handle, nonce;
++} openrac_destination_departure;
++typedef struct openrac_destination_request {
++    uint32_t size, native_generation;
++    uint64_t registry_generation, origin_handle, target_handle, handoff_id, nonce;
++} openrac_destination_request;
++
++#endif
++#define SPACE_VOYAGES_BRIDGE_ABI 1u
++struct space_voyages_bridge_v1 {
++    uint32_t size, abi;
++    int (*transient_run)(openrac_mod* mod, const openrac_transient_source* source);
++    void* (*transient_gl_proc)(const char* name);
++    uint32_t (*transient_audio_create)(openrac_mod*, const openrac_transient_audio_pcm*);
++    int (*transient_audio_release)(openrac_mod*, uint32_t clip);
++    uint32_t (*transient_audio_play)(openrac_mod*, uint32_t clip, const openrac_transient_audio_params*);
++    int (*transient_audio_set)(openrac_mod*, uint32_t voice, const openrac_transient_audio_params*);
++    int (*transient_audio_stop)(openrac_mod*, uint32_t voice);
++    int (*transient_audio_pause)(openrac_mod*, int paused);
++    int (*transient_audio_playing)(openrac_mod*, uint32_t voice);
++    int (*transient_audio_stats)(openrac_mod*, openrac_transient_audio_stats* out);
++    int (*destination_lookup)(const char* manifest_id, openrac_destination* out);
++    int (*destination_campaign)(int32_t native_level, openrac_destination* out);
++    int (*destination_current)(openrac_destination_context* out);
++    int (*destination_begin_departure)(openrac_mod*, const openrac_destination_departure*, uint64_t* ticket);
++    int (*destination_prepare)(openrac_mod*, const openrac_destination_request*, uint64_t* token);
++    int (*destination_commit)(openrac_mod*, uint64_t token);
++    int (*destination_cancel)(openrac_mod*, uint64_t ticket_or_token);
++};
++typedef const struct space_voyages_bridge_v1* (*space_voyages_bridge_query_fn)(uint32_t abi);
++#ifdef __cplusplus
++}
++#endif
+diff --git a/port/game/common/lib/sound_engine.cpp b/port/game/common/lib/sound_engine.cpp
+index f0869b15e..1a7377f1f 100644
+--- a/port/game/common/lib/sound_engine.cpp
++++ b/port/game/common/lib/sound_engine.cpp
+@@ -5,6 +5,8 @@
+ // behind a lock, since the audio output renders on its own thread.
+ 
+ #include "openrac/sound_engine.h"
++#include "audio/transient_pcm.h"
++#include "openrac/space_scene.h"
+ 
+ #include <algorithm>
+ #include <array>
+@@ -52,6 +54,7 @@ struct Reader {
+ 
+ std::vector<Reader> g_readers;
+ bool g_stopping = false;
++audio::TransientPcm g_transient_pcm;
+ 
+ // A place on the disc image, which is larger than 2 GB: fseek takes a long, 32 bits on Windows,
+ // where a sector past the first million (the music) would wrap.
+@@ -1156,6 +1159,10 @@ void openrac_stream_set_volume(uint32_t stream, int32_t volume) {
+ 
+ void openrac_sound_render(int16_t* interleaved, size_t frames) {
+     std::lock_guard lock(g_lock);
++    if(g_transient_pcm.takeover()){
++        g_transient_pcm.render(std::span(interleaved,frames*2),{g_master[0],g_master[1]});return;
++    }
++
+     player().render(std::span(interleaved, frames * 2));
+     mix_streams(std::span(interleaved, frames * 2));
+     mix_mod_voices(std::span(interleaved, frames * 2));
+@@ -1234,4 +1241,19 @@ void openrac_sound_mod_stop(uint32_t voice) {
+     std::erase_if(g_mod_voices, [&](const ModVoice& v) { return v.handle == voice; });
+ }
+ 
++int openrac_transient_audio_begin(const void* owner){std::lock_guard lock(g_lock);return g_transient_pcm.begin(owner);}
++void openrac_transient_audio_end(const void* owner){std::lock_guard lock(g_lock);g_transient_pcm.end(owner);}
++uint32_t openrac_transient_audio_create(const void* owner,const openrac_transient_audio_pcm* pcm){
++    // Copy potentially large tracks without blocking the realtime callback.
++    try{auto data=audio::TransientPcm::copy(pcm);std::lock_guard lock(g_lock);return g_transient_pcm.create(owner,std::move(data));}
++    catch(...){return 0;}
++}
++int openrac_transient_audio_release(const void* owner,uint32_t clip){std::lock_guard lock(g_lock);return g_transient_pcm.release(owner,clip);}
++uint32_t openrac_transient_audio_play(const void* owner,uint32_t clip,const openrac_transient_audio_params* params){std::lock_guard lock(g_lock);return g_transient_pcm.play(owner,clip,params);}
++int openrac_transient_audio_set(const void* owner,uint32_t voice,const openrac_transient_audio_params* params){std::lock_guard lock(g_lock);return g_transient_pcm.set(owner,voice,params);}
++int openrac_transient_audio_stop(const void* owner,uint32_t voice){std::lock_guard lock(g_lock);return g_transient_pcm.stop(owner,voice);}
++int openrac_transient_audio_pause(const void* owner,int paused){std::lock_guard lock(g_lock);return g_transient_pcm.pause(owner,paused!=0);}
++int openrac_transient_audio_playing(const void* owner,uint32_t voice){std::lock_guard lock(g_lock);return g_transient_pcm.playing(owner,voice);}
++int openrac_transient_audio_get_stats(const void* owner,openrac_transient_audio_stats* out){std::lock_guard lock(g_lock);return g_transient_pcm.stats(owner,out);}
++
+ }  // extern "C"
+diff --git a/port/game/common/mod_transient.h b/port/game/common/mod_transient.h
+new file mode 100644
+index 000000000..3f8ca6fef
+--- /dev/null
++++ b/port/game/common/mod_transient.h
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++
++#include "openrac/space_scene.h"
++
++namespace openrac::mods {
++// One synchronous lease; a nested request must never steal its callbacks.
++class TransientLease {
++public:
++    bool acquire(const void* owner, const openrac_transient_source* source) {
++        constexpr auto prefix = offsetof(openrac_transient_source, draw_interpolated);
++        if (owner_ || !owner || !source || source->size < prefix) {
++            return false;
++        }
++        openrac_transient_source copy{};
++        std::memcpy(&copy, source, std::min<std::size_t>(source->size, sizeof copy));
++        if (source->size < sizeof copy) {
++            copy.draw_interpolated = nullptr;
++        }
++        if (!copy.tick || (!copy.draw && !copy.draw_interpolated)) {
++            return false;
++        }
++        owner_ = owner;
++        source_ = copy;
++        return true;
++    }
++
++    void release() {
++        owner_ = nullptr;
++        source_ = {};
++    }
++
++    bool active() const { return owner_ != nullptr; }
++    bool owns(const void* owner)const{return owner&&owner==owner_;}
++    const void* owner()const{return owner_;}
++
++    const openrac_transient_source& source() const { return source_; }
++
++private:
++    const void* owner_{};
++    openrac_transient_source source_{};
++};
++}  // namespace openrac::mods
+diff --git a/port/game/common/space_scene.cpp b/port/game/common/space_scene.cpp
+new file mode 100644
+index 000000000..72a5234bf
+--- /dev/null
++++ b/port/game/common/space_scene.cpp
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "space_scene.h"
++#include "mod_api/internal.h"
++#include "mod_transient.h"
++#include "openrac/space_scene.h"
++#include "openrac/sound_engine.h"
++#include <thread>
++namespace openrac::frontend {
++int transient_run(const openrac_transient_source*);
++void* transient_gl_proc(const char*);
++}
++namespace openrac::space_scene {
++namespace {
++mods::TransientLease lease;
++std::thread::id game_thread;
++bool owner(openrac_mod* mod) noexcept {
++    return mod && std::this_thread::get_id()==game_thread && lease.owns(mod);
++}
++int run(openrac_mod* mod,const openrac_transient_source* source){
++    using namespace mods::detail;
++    if(std::this_thread::get_id()!=game_thread||!mod||g_loading||!g_host||g_views_mod||
++       std::none_of(g_loaded.begin(),g_loaded.end(),[&](const auto& loaded){return loaded.get()==mod;})||
++       !lease.acquire(mod,source))return OPENRAC_HOOK_UNKNOWN;
++    struct Release {~Release(){finish_audio();lease.release();}} release;
++    if(!openrac_transient_audio_begin(mod))return OPENRAC_HOOK_UNKNOWN;
++    return c_boundary::call("Space Voyages scene",OPENRAC_HOOK_UNKNOWN,[&]{return frontend::transient_run(&lease.source());});
++}
++void* gl_proc(const char* name){return lease.active()&&std::this_thread::get_id()==game_thread?frontend::transient_gl_proc(name):nullptr;}
++std::uint32_t create(openrac_mod* mod,const openrac_transient_audio_pcm* pcm){return owner(mod)?openrac_transient_audio_create(mod,pcm):0;}
++int release_clip(openrac_mod* mod,std::uint32_t clip){return owner(mod)&&openrac_transient_audio_release(mod,clip)?OPENRAC_HOOK_OK:OPENRAC_HOOK_UNKNOWN;}
++std::uint32_t play(openrac_mod* mod,std::uint32_t clip,const openrac_transient_audio_params* p){return owner(mod)?openrac_transient_audio_play(mod,clip,p):0;}
++int set(openrac_mod* mod,std::uint32_t voice,const openrac_transient_audio_params* p){return owner(mod)&&openrac_transient_audio_set(mod,voice,p)?OPENRAC_HOOK_OK:OPENRAC_HOOK_UNKNOWN;}
++int stop(openrac_mod* mod,std::uint32_t voice){return owner(mod)&&openrac_transient_audio_stop(mod,voice)?OPENRAC_HOOK_OK:OPENRAC_HOOK_UNKNOWN;}
++int pause(openrac_mod* mod,int paused){return owner(mod)&&openrac_transient_audio_pause(mod,paused)?OPENRAC_HOOK_OK:OPENRAC_HOOK_UNKNOWN;}
++int playing(openrac_mod* mod,std::uint32_t voice){return owner(mod)?openrac_transient_audio_playing(mod,voice):0;}
++int stats(openrac_mod* mod,openrac_transient_audio_stats* out){return owner(mod)&&openrac_transient_audio_get_stats(mod,out)?OPENRAC_HOOK_OK:OPENRAC_HOOK_UNKNOWN;}
++const space_voyages_bridge_v1 bridge={sizeof bridge,SPACE_VOYAGES_BRIDGE_ABI,run,gl_proc,create,release_clip,play,set,stop,pause,playing,stats,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr};
++}
++void finish_audio() noexcept {if(lease.active())openrac_transient_audio_end(lease.owner());}
++const space_voyages_bridge_v1* query(std::uint32_t abi){
++    if(abi!=SPACE_VOYAGES_BRIDGE_ABI||!mods::detail::g_loading)return nullptr;
++    game_thread=std::this_thread::get_id();return &bridge;
++}
++}
++extern "C" OPENRAC_MOD_EXPORT const space_voyages_bridge_v1* openrac_space_voyages_bridge_query_v1(std::uint32_t abi){
++    return openrac::space_scene::query(abi);
++}
+diff --git a/port/game/common/space_scene.h b/port/game/common/space_scene.h
+new file mode 100644
+index 000000000..740cfc77e
+--- /dev/null
++++ b/port/game/common/space_scene.h
+@@ -0,0 +1,3 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++namespace openrac::space_scene { void finish_audio() noexcept; }
+diff --git a/port/game/rac1-jp/libraries.tsv b/port/game/rac1-jp/libraries.tsv
+index f6fca7ec5..a2436124b 100644
+--- a/port/game/rac1-jp/libraries.tsv
++++ b/port/game/rac1-jp/libraries.tsv
+@@ -1182,3 +1182,7 @@ func_002015E8	mods	UI_DrawSprite	hook	Draws one HUD sprite packet.	void (int, in
+ func_L00_0029B098	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acquisition capture scene around the actual pickup	void (void)
+ func_L00_0029A900	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
+ func_L01_002B09E0	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
++
++func_00234050	game	Space_Transition	hook	Space Voyages optional native boundary; original code retained without a mod	void (void)
++
++func_00232FE0	game	Level_InitializeRuntime	hook	Space Voyages optional native boundary; original code retained without a mod	void (void)
+diff --git a/port/game/rac1-ntsc/libraries.tsv b/port/game/rac1-ntsc/libraries.tsv
+index 4cbff0819..d9ba607ff 100644
+--- a/port/game/rac1-ntsc/libraries.tsv
++++ b/port/game/rac1-ntsc/libraries.tsv
+@@ -1157,3 +1157,7 @@ FUN_001ffc30	mods	UI_DrawSprite	hook	Draws one HUD sprite packet.	void (int, int
+ FUN_L00_00298f90	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acquisition capture scene around the actual pickup	void (void)
+ FUN_L00_00298840	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
+ FUN_L01_002aea70	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
++
++FUN_00231ff0	game	Space_Transition	hook	Planet transition after take-off, before campaign visits and destination loading change. Original preserves story sequences.	void (void)
++
++FUN_00230f60	game	Level_InitializeRuntime	hook	Initializes the resident transition scene after native destination and presentation selection, before shared archives and destination assets are loaded. Invoked by the original space transition.	void (void)
+diff --git a/port/game/rac1-pal/libraries.tsv b/port/game/rac1-pal/libraries.tsv
+index 136b212de..2192bcdf5 100644
+--- a/port/game/rac1-pal/libraries.tsv
++++ b/port/game/rac1-pal/libraries.tsv
+@@ -1185,3 +1185,7 @@ func_00200468	mods	UI_DrawSprite	hook	Draws one HUD sprite packet.	void (int, in
+ func_L00_0029A300	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acquisition capture scene around the actual pickup	void (void)
+ func_L00_00299B68	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
+ func_L01_002AFD00	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
++
++func_00233308	game	Space_Transition	hook	Planet transition after take-off, before campaign visits and destination loading change. Original preserves story sequences.	void (void)
++
++func_00232278	game	Level_InitializeRuntime	hook	Initializes the resident transition scene after native destination and presentation selection, before shared archives and destination assets are loaded. Invoked by the original space transition.	void (void)
+diff --git a/port/game/rac1-pal1/libraries.tsv b/port/game/rac1-pal1/libraries.tsv
+index 59b13a028..c783c472a 100644
+--- a/port/game/rac1-pal1/libraries.tsv
++++ b/port/game/rac1-pal1/libraries.tsv
+@@ -1183,3 +1183,7 @@ func_L00_00298938	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acqu
+ func_L00_002981E8	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
+ func_L01_002AE3A0	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
+ func_001240C0	mc	sceMcChdir	host	PAL v1.00's own: its memory card code enters the save folder with it (PAL v2.00 uses sceMcGetDir); without this row the game waits forever on Reading Memory Card
++
++func_00231B00	game	Space_Transition	hook	Space Voyages optional native boundary; original code retained without a mod	void (void)
++
++func_00230A70	game	Level_InitializeRuntime	hook	Space Voyages optional native boundary; original code retained without a mod	void (void)
+diff --git a/port/game/rac1/script_binding.c b/port/game/rac1/script_binding.c
+index f1ae3f8f2..4bc40bc75 100644
+--- a/port/game/rac1/script_binding.c
++++ b/port/game/rac1/script_binding.c
+@@ -8,7 +8,7 @@
+ 
+ #include "openrac/script_binding.h"
+ 
+-static const openrac_script_point k_points[710];
++static const openrac_script_point k_points[712];
+ 
+ /* Shape S0: void(u32,u32,i32) (pad, report, size). */
+ typedef void (*S0_fn)(uint32_t, uint32_t, int32_t);
+@@ -1095,645 +1095,647 @@ S1_POINT(Hero_UpdateMovement, 69) /* rac1.player.update_movement */
+ S49_POINT(FX_DrawWorldQuad, 70) /* rac1.fx.world_quad.draw */
+ S50_POINT(FX_ThrusterFlame_Draw, 71) /* rac1.fx.thruster_flame.draw */
+ S51_POINT(FX_SpawnBurst, 72) /* rac1.fx.burst.spawn */
+-S1_POINT(Moby_Class1750_Update, 73) /* rac1.moby.class_1750.update */
+-S41_POINT(Moby_Class676_Update, 74) /* rac1.moby.class_676.update */
+-S41_POINT(Moby_Class482_Update, 75) /* rac1.moby.class_482.update */
+-S41_POINT(Moby_Class809_Update, 76) /* rac1.moby.texture_scroll.update */
+-S41_POINT(Moby_CameraObject_Update, 77) /* rac1.moby.camera_object.update */
+-S41_POINT(Moby_Vendor_Update, 78) /* rac1.moby.light_beam.update */
+-S41_POINT(Moby_Bolt_Update, 79) /* rac1.moby.bolt.update */
+-S41_POINT(Moby_Wrench_Update, 80) /* rac1.moby.wrench.update */
+-S41_POINT(Moby_Mine_Update, 81) /* rac1.moby.mine.update */
+-S41_POINT(Moby_Class112_Update, 82) /* rac1.moby.spin_fade_out.update */
+-S41_POINT(Moby_Class121_Update, 83) /* rac1.moby.hero_bomb.update */
+-S41_POINT(Moby_Class122_Update, 84) /* rac1.moby.falling_spark.update */
+-S41_POINT(Moby_NanotechCrateFragment_Update, 85) /* rac1.moby.debris_bounce.update */
+-S41_POINT(Moby_GoldDevastatorMissile_Update, 86) /* rac1.moby.missile.update */
+-S41_POINT(Moby_Visibomb_Update, 87) /* rac1.moby.moby163.update */
+-S41_POINT(Moby_Class166_Update, 88) /* rac1.moby.moby166.update */
+-S41_POINT(Moby_Class167_Update, 89) /* rac1.moby.moby167.update */
+-S41_POINT(Moby_VisibombMissile_Update, 90) /* rac1.moby.visibomb_missile.update */
+-S41_POINT(Moby_Taunter_Update, 91) /* rac1.moby.moby175.update */
+-S41_POINT(Moby_Pyrocitor_Update, 92) /* rac1.moby.pyrocitor.update */
+-S41_POINT(Moby_Class179_Update, 93) /* rac1.moby.moby179.update */
+-S41_POINT(Moby_Walloper_Update, 94) /* rac1.moby.moby180.update */
+-S41_POINT(Moby_Morphoray_Update, 95) /* rac1.moby.morphoray.update */
+-S41_POINT(Moby_DoomBot_Update, 96) /* rac1.moby.doom_bot.update */
+-S41_POINT(Moby_Trespasser_Update, 97) /* rac1.moby.moby188.update */
+-S41_POINT(Moby_MineGlove_Update, 98) /* rac1.moby.mine_glove.update */
+-S41_POINT(Moby_BombGlove_Update, 99) /* rac1.moby.moby192.update */
+-S41_POINT(Moby_Decoy_Update, 100) /* rac1.moby.thrown_object.update */
+-S41_POINT(Moby_DevestatorAmmo_Update, 101) /* rac1.moby.ammo_pickup.update */
+-S41_POINT(Moby_SwingshotHook_Update, 102) /* rac1.moby.moby209.update */
+-S41_POINT(Moby_GloveOfDoom_Update, 103) /* rac1.moby.carrier.update */
+-S41_POINT(Moby_Bomb_Update, 104) /* rac1.moby.bomb_230.update */
+-S41_POINT(Moby_MorphorayChicken_Update, 105) /* rac1.moby.morphoray_chicken.update */
+-S41_POINT(Moby_Class305_Update, 106) /* rac1.moby.moby305.update */
+-S41_POINT(Moby_Class428_Update, 107) /* rac1.moby.moby428.update */
+-S41_POINT(Moby_Ryno_Update, 108) /* rac1.moby.ryno.update */
+-S41_POINT(Moby_Rocket_Update, 109) /* rac1.moby.rocket_steer.update */
+-S41_POINT(Moby_Drone_Update, 110) /* rac1.moby.drone.update */
+-S41_POINT(Moby_BoltCrate_Update, 111) /* rac1.moby.crate.update */
+-S41_POINT(Moby_VeldinShip_Update, 112) /* rac1.moby.veldin_ship.update */
+-S41_POINT(Moby_DecoyGlove_Update, 113) /* rac1.moby.decoy_glove.update */
+-S41_POINT(Moby_MetalDetector_Update, 114) /* rac1.moby.target_tracker.update */
+-S41_POINT(Moby_Helipack_Update, 115) /* rac1.moby.clank_pack.update */
+-S41_POINT(Moby_Class639_Update, 116) /* rac1.moby.moby639.update */
+-S41_POINT(Moby_HornyToad_Update, 117) /* rac1.moby.horny_toad.update */
+-S41_POINT(Moby_Infobot_Update, 118) /* rac1.moby.infobot.update */
+-S41_POINT(Moby_ParticleSpawnerSmokeFire_Update, 119) /* rac1.moby.particle_field.update */
+-S41_POINT(Moby_Class775_Update, 120) /* rac1.moby.grow_and_fade_out.update */
+-S41_POINT(Moby_Class804_Update, 121) /* rac1.moby.trail_moby.update */
+-S41_POINT(Moby_NanotechBall_Update, 122) /* rac1.moby.nanotech_ball.update */
+-S41_POINT(Moby_ClankCutsceneTrigger_Update, 123) /* rac1.moby.moby834.update */
+-S41_POINT(Moby_Suckcannon_Update, 124) /* rac1.moby.suck_cannon.update */
+-S41_POINT(Moby_RedOrb_Update, 125) /* rac1.moby.pulsing_color_moby.update */
+-S41_POINT(Moby_Class1138_Update, 126) /* rac1.moby.quad_moby.update */
+-S41_POINT(Moby_VendorOrb_Update, 127) /* rac1.moby.moby1143.update */
+-S41_POINT(Moby_Hydrodisplacer_Update, 128) /* rac1.moby.hydrodisplacer_pad.update */
+-S41_POINT(Moby_PilotsHelmet_Update, 129) /* rac1.moby.moby1290.update */
+-S41_POINT(Moby_Class1413_Update, 130) /* rac1.moby.moby1413.update */
+-S41_POINT(Moby_VeldinRobotEnemy_Update, 131) /* rac1.moby.vendor.update */
+-S41_POINT(Moby_Class1471_Update, 132) /* rac1.moby.beam_slot_manager.update */
+-S41_POINT(Moby_Class1545_Update, 133) /* rac1.moby.moby1545.update */
+-S41_POINT(Moby_Pterodactyl_Update, 134) /* rac1.moby.path_follow_moby.update */
+-S41_POINT(Moby_BombthrowerGrass_Update, 135) /* rac1.moby.grass.update */
+-S41_POINT(Moby_Hoverboard_Update, 136) /* rac1.moby.fx_group.update */
+-S41_POINT(Moby_NovalisElevator_Update, 137) /* rac1.moby.path_platform.update */
+-S41_POINT(Moby_Class27_Update, 138) /* rac1.moby.particle_emitter.update */
+-S41_POINT(Moby_Class156_Update, 139) /* rac1.moby.moby156.update */
+-S41_POINT(Moby_BoltCrank_Update, 140) /* rac1.moby.bolt_crank.update */
+-S41_POINT(Moby_GoldWeaponCase_Update, 141) /* rac1.moby.item_offer.update */
+-S41_POINT(Moby_SandMouse_Update, 142) /* rac1.moby.sand_mouse.update */
+-S41_POINT(Moby_Birdbot_Update, 143) /* rac1.moby.birdbot.update */
+-S41_POINT(Moby_Class567_Update, 144) /* rac1.moby.burning_debris.update */
+-S41_POINT(Moby_LargeAmoeboid_Update, 145) /* rac1.moby.amoeboid.update */
+-S41_POINT(Moby_Peckbot_Update, 146) /* rac1.moby.peckbot.update */
+-S41_POINT(Moby_SandmouseHouse_Update, 147) /* rac1.moby.moby604.update */
+-S41_POINT(Moby_Class605_Update, 148) /* rac1.moby.moby605.update */
+-S41_POINT(Moby_WaterCurrent_Update, 149) /* rac1.moby.path_carrier.update */
+-S41_POINT(Moby_CaveDoor_Update, 150) /* rac1.moby.crank_rotator.update */
+-S41_POINT(Moby_FighterJet_Update, 151) /* rac1.moby.tethered_mine.update */
+-S41_POINT(Moby_DoorHalf_Update, 152) /* rac1.moby.crank_slider.update */
+-S41_POINT(Moby_StationaryShip_Update, 153) /* rac1.moby.rider_carrier.update */
+-S41_POINT(Moby_Class845_Update, 154) /* rac1.moby.class_845.update */
+-S41_POINT(Moby_Class678_Update, 155) /* rac1.moby.scrolling_layers2.update */
+-S41_POINT(Moby_Class679_Update, 156) /* rac1.moby.grind_rail.update */
+-S41_POINT(Moby_Class686_Update, 157) /* rac1.moby.flying_burst.update */
+-S41_POINT(Moby_BomberJet_Update, 158) /* rac1.moby.gunship.update */
+-S41_POINT(Moby_WaterLily_Update, 159) /* rac1.moby.hover_enemy.update */
+-S41_POINT(Moby_Rock_Update, 160) /* rac1.moby.debris_moby.update */
+-S41_POINT(Moby_Class700_Update, 161) /* rac1.moby.steam_vent.update */
+-S41_POINT(Moby_FallingRock_Update, 162) /* rac1.moby.collapsing_platform.update */
+-S41_POINT(Moby_PistonPlatform_Update, 163) /* rac1.moby.lift_move.update */
+-S41_POINT(Moby_RockFormation_Update, 164) /* rac1.moby.breakable_rock.update */
+-S41_POINT(Moby_Fan_Update, 165) /* rac1.moby.oscillating_spinner.update */
+-S41_POINT(Moby_BridgePiece1_Update, 166) /* rac1.moby.projectile_breakable.update */
+-S41_POINT(Moby_Class722_Update, 167) /* rac1.moby.falling_drop.update */
+-S41_POINT(Moby_DestroyableCaveWall_Update, 168) /* rac1.moby.breakable_wall.update */
+-S41_POINT(Moby_AgnoggShipFront_Update, 169) /* rac1.moby.agnogg_ship.update */
+-S41_POINT(Moby_Class737_Update, 170) /* rac1.moby.cutscene_trigger.update */
+-S41_POINT(Moby_BridgeHalf_Update, 171) /* rac1.moby.hinged_bridge.update */
+-S41_POINT(Moby_Class751_Update, 172) /* rac1.moby.water_surface_fx.update */
+-S41_POINT(Moby_GreenMushroom_Update, 173) /* rac1.moby.breakable_pot.update */
+-S41_POINT(Moby_Class761_Update, 174) /* rac1.moby.pulsing_mesh.update */
+-S41_POINT(Moby_DoorLeft_Update, 175) /* rac1.moby.sliding_door.update */
+-S41_POINT(Moby_ThePlumber_Update, 176) /* rac1.moby.talking_npc.update */
+-S41_POINT(Moby_Pipe_Update, 177) /* rac1.moby.moby778.update */
+-S41_POINT(Moby_Class779_Update, 178) /* rac1.moby.smoke_emitter.update */
+-S41_POINT(Moby_Class787_Update, 179) /* rac1.moby.falling_chunk.update */
+-S41_POINT(Moby_SpawnPoint_Update, 180) /* rac1.moby.checkpoint_trigger.update */
+-S41_POINT(Moby_Beehive_Update, 181) /* rac1.moby.enemy_spawner.update */
+-S41_POINT(Moby_Class832_Update, 182) /* rac1.moby.rc_range_limiter.update */
+-S41_POINT(Moby_MushroomUnderside_Update, 183) /* rac1.moby.moby1042.update */
+-S41_POINT(Moby_GoldBolt_Update, 184) /* rac1.moby.gold_bolt.update */
+-S41_POINT(Moby_Teleporter_Update, 185) /* rac1.moby.teleporter_pad.update */
+-S41_POINT(Moby_Class1225_Update, 186) /* rac1.moby.moby1225.update */
+-S41_POINT(Moby_Class1341_Update, 187) /* rac1.moby.help_hint_director.update */
+-S41_POINT(Moby_Class1504_Update, 188) /* rac1.moby.wandering_light.update */
+-S41_POINT(Moby_Class1510_Update, 189) /* rac1.moby.moby1510.update */
+-S41_POINT(Moby_Class1546_Update, 190) /* rac1.moby.moby1546.update */
+-S41_POINT(Moby_Class1633_Update, 191) /* rac1.moby.class_1633.update */
+-S41_POINT(Moby_TallShroom_Update, 192) /* rac1.moby.moby1813.update */
+-S41_POINT(Moby_Sandmouse_Update, 193) /* rac1.moby.mouse_critter.update */
+-S41_POINT(Moby_Class1848_Update, 194) /* rac1.moby.moby1848.update */
+-S41_POINT(Moby_TrackdriveLeft_Update, 195) /* rac1.moby.trackdrive_left.update */
+-S41_POINT(Moby_SandShark_Update, 196) /* rac1.moby.sand_shark.update */
+-S41_POINT(Moby_Constructorbot_Update, 197) /* rac1.moby.moby612.update */
+-S41_POINT(Moby_TresspasserPad_Update, 198) /* rac1.moby.trespasser_puzzle.update */
+-S41_POINT(Moby_Elevator_Update, 199) /* rac1.moby.elevator_651.update */
+-S41_POINT(Moby_ConveyorBelt_Update, 200) /* rac1.moby.pusher.update */
+-S41_POINT(Moby_Bulldozer_Update, 201) /* rac1.moby.moby656.update */
+-S41_POINT(Moby_SandSharkNest_Update, 202) /* rac1.moby.sand_shark_nest.update */
+-S41_POINT(Moby_GrabCrane_Update, 203) /* rac1.moby.moby675.update */
+-S41_POINT(Moby_Platform_Update, 204) /* rac1.moby.rotate_platform.update */
+-S41_POINT(Moby_TransportPod_Update, 205) /* rac1.moby.moby713.update */
+-S41_POINT(Moby_Crane_Update, 206) /* rac1.moby.moby732.update */
+-S41_POINT(Moby_RocketLauncher_Update, 207) /* rac1.moby.rocket_launcher.update */
+-S41_POINT(Moby_RocketDoor1_Update, 208) /* rac1.moby.rocket_door1.update */
+-S41_POINT(Moby_TresspasserDoor1_Update, 209) /* rac1.moby.moby743.update */
+-S41_POINT(Moby_TresspasserDoor2_Update, 210) /* rac1.moby.moby744.update */
+-S41_POINT(Moby_SandsharkEgg_Update, 211) /* rac1.moby.moby755.update */
+-S41_POINT(Moby_SwingshotVersatarget_Update, 212) /* rac1.moby.hideable_flower.update */
+-S41_POINT(Moby_Rocks_Update, 213) /* rac1.moby.moby762.update */
+-S41_POINT(Moby_SkidsAgent_Update, 214) /* rac1.moby.skids_agent.update */
+-S41_POINT(Moby_SkidMcmarx_Update, 215) /* rac1.moby.skid_mc_marx_aridia.update */
+-S41_POINT(Moby_LiftcarPlatform_Update, 216) /* rac1.moby.driver_lift.update */
+-S41_POINT(Moby_OceanAridia_Update, 217) /* rac1.moby.moby854.update */
+-S41_POINT(Moby_Tresspasser_Update, 218) /* rac1.moby.moby1005.update */
+-S41_POINT(Moby_Constructorbot1208_Update, 219) /* rac1.moby.shard_debris.update */
+-S41_POINT(Moby_BackgroundShip1_Update, 220) /* rac1.moby.background_ship.update */
+-S41_POINT(Moby_BackgroundShip2_Update, 221) /* rac1.moby.ship_path.update */
+-S41_POINT(Moby_Class1324_Update, 222) /* rac1.moby.tutorial_hint.update */
+-S41_POINT(Moby_Class1479_Update, 223) /* rac1.moby.moby1479.update */
+-S41_POINT(Moby_WhiteFlower_Update, 224) /* rac1.moby.break_on_hit_l02.update */
+-S41_POINT(Moby_MetropolisTrainLocomotive_Update, 225) /* rac1.moby.metropolis_train.update */
+-S41_POINT(Moby_MovingPlatformSmall_Update, 226) /* rac1.moby.moving_platform.update */
+-S41_POINT(Moby_MetropolisTrainCarriage_Update, 227) /* rac1.moby.metropolis_train_carriage.update */
+-S41_POINT(Moby_RedShip1_Update, 228) /* rac1.moby.train_car.update */
+-S41_POINT(Moby_Class235_Update, 229) /* rac1.moby.parent_follow_fade.update */
+-S41_POINT(Moby_Spawner_Update, 230) /* rac1.moby.child_spawner.update */
+-S41_POINT(Moby_Bomb545_Update, 231) /* rac1.moby.moby545.update */
+-S41_POINT(Moby_RobotDog_Update, 232) /* rac1.moby.moby573.update */
+-S41_POINT(Moby_Class574_Update, 233) /* rac1.moby.moby574.update */
+-S41_POINT(Moby_MineLayer_Update, 234) /* rac1.moby.trooper.update */
+-S41_POINT(Moby_Mine627_Update, 235) /* rac1.moby.kerwan_mine.update */
+-S41_POINT(Moby_BlargHelicopter_Update, 236) /* rac1.moby.helicopter_gunship.update */
+-S41_POINT(Moby_Taxi_Update, 237) /* rac1.moby.rail_taxi.update */
+-S41_POINT(Moby_Statue_Update, 238) /* rac1.moby.moby817.update */
+-S41_POINT(Moby_RoboShackSign_Update, 239) /* rac1.moby.spinner.update */
+-S41_POINT(Moby_Class833_Update, 240) /* rac1.moby.kerwan_homing_rocket.update */
+-S41_POINT(Moby_Class848_Update, 241) /* rac1.moby.moby848.update */
+-S41_POINT(Moby_Helga_Update, 242) /* rac1.moby.quest_giver.update */
+-S41_POINT(Moby_Class898_Update, 243) /* rac1.moby.rail_moby.update */
+-S41_POINT(Moby_Class899_Update, 244) /* rac1.moby.rail_spawner.update */
+-S41_POINT(Moby_BigAl_Update, 245) /* rac1.moby.guide.update */
+-S41_POINT(Moby_RobotQwark_Update, 246) /* rac1.moby.moby914.update */
+-S41_POINT(Moby_Fred1_Update, 247) /* rac1.moby.fred_1.update */
+-S41_POINT(Moby_QwarkUmbris_Update, 248) /* rac1.moby.qwark_watch.update */
+-S41_POINT(Moby_Class994_Update, 249) /* rac1.moby.ambient_stream_l03.update */
+-S41_POINT(Moby_Gate_Update, 250) /* rac1.moby.rise_when_collected.update */
+-S41_POINT(Moby_Taxi1012_Update, 251) /* rac1.moby.rail_lift.update */
+-S41_POINT(Moby_Class1221_Update, 252) /* rac1.moby.falling_moby.update */
+-S41_POINT(Moby_Class1342_Update, 253) /* rac1.moby.tutorial_hint_trigger.update */
+-S41_POINT(Moby_Class1548_Update, 254) /* rac1.moby.cutscene_beams.update */
+-S41_POINT(Moby_Class86_Update, 255) /* rac1.moby.swarm.update */
+-S41_POINT(Moby_Class161_Update, 256) /* rac1.moby.class_161.update */
+-S41_POINT(Moby_Class184_Update, 257) /* rac1.moby.moby184_shot.update */
+-S41_POINT(Moby_BigAxebot_Update, 258) /* rac1.moby.big_axebot.update */
+-S41_POINT(Moby_CircularSawEnemy_Update, 259) /* rac1.moby.circular_saw.update */
+-S41_POINT(Moby_BlargTrooper_Update, 260) /* rac1.moby.blarg_trooper.update */
+-S41_POINT(Moby_EudoraBridge_Update, 261) /* rac1.moby.switch_follower.update */
+-S41_POINT(Moby_PlatformBooster_Update, 262) /* rac1.moby.lever_door.update */
+-S41_POINT(Moby_SnowPlow_Update, 263) /* rac1.moby.path_vehicle.update */
+-S41_POINT(Moby_FloatingPlatform_Update, 264) /* rac1.moby.floating_platform_481.update */
+-S41_POINT(Moby_TransportShip_Update, 265) /* rac1.moby.delete_moby.update */
+-S41_POINT(Moby_WoodcutBot_Update, 266) /* rac1.moby.wb_moby.update */
+-S41_POINT(Moby_Class584_Update, 267) /* rac1.moby.moby584.update */
+-S41_POINT(Moby_Class617_Update, 268) /* rac1.moby.path_keyframe_blend.update */
+-S41_POINT(Moby_Leaf_Update, 269) /* rac1.moby.drift_spark_moby.update */
+-S41_POINT(Moby_UpperDoor_Update, 270) /* rac1.moby.collectable.update */
+-S41_POINT(Moby_SuckCannon_Update, 271) /* rac1.moby.warp_portal.update */
+-S41_POINT(Moby_Lieutenant_Update, 272) /* rac1.moby.unlock_planet_pad.update */
+-S41_POINT(Moby_Class1343_Update, 273) /* rac1.moby.moby1343.update */
+-S41_POINT(Moby_Class1516_Update, 274) /* rac1.moby.bouncing_debris.update */
+-S41_POINT(Moby_Class1549_Update, 275) /* rac1.moby.sparks_trigger_l04.update */
+-S41_POINT(Moby_Sharkigator_Update, 276) /* rac1.moby.sharkigator_35.update */
+-S41_POINT(Moby_SceneryShip_Update, 277) /* rac1.moby.scenery_ship.update */
+-S41_POINT(Moby_Amoeboid_Update, 278) /* rac1.moby.grazing_critter.update */
+-S41_POINT(Moby_Class258_Update, 279) /* rac1.moby.moby258.update */
+-S41_POINT(Moby_HydrodisplacerFaucet_Update, 280) /* rac1.moby.moby341.update */
+-S41_POINT(Moby_Hoverboard439_Update, 281) /* rac1.moby.hoverboard.update */
+-S41_POINT(Moby_Extermibot_Update, 282) /* rac1.moby.extermibot.update */
+-S41_POINT(Moby_Extermitank_Update, 283) /* rac1.moby.extermitank.update */
+-S41_POINT(Moby_SkidMcmarx717_Update, 284) /* rac1.moby.skid_mc_marx.update */
+-S41_POINT(Moby_FloatingPlatform810_Update, 285) /* rac1.moby.floating_platform_810.update */
+-S41_POINT(Moby_Box_Update, 286) /* rac1.moby.moby812.update */
+-S41_POINT(Moby_Lamp_Update, 287) /* rac1.moby.moby823.update */
+-S41_POINT(Moby_FloorButton_Update, 288) /* rac1.moby.floor_button.update */
+-S41_POINT(Moby_Water_Update, 289) /* rac1.moby.water_surface.update */
+-S41_POINT(Moby_ElectricGate_Update, 290) /* rac1.moby.electric_gate.update */
+-S41_POINT(Moby_Class841_Update, 291) /* rac1.moby.fog_zone.update */
+-S41_POINT(Moby_Class843_Update, 292) /* rac1.moby.pose_slide_out.update */
+-S41_POINT(Moby_DrainCover_Update, 293) /* rac1.moby.drain_cover.update */
+-S41_POINT(Moby_PipeMountedGrating_Update, 294) /* rac1.moby.pipe_mounted_grating.update */
+-S41_POINT(Moby_Class852_Update, 295) /* rac1.moby.gate_rise.update */
+-S41_POINT(Moby_Class855_Update, 296) /* rac1.moby.emitter_l05.update */
+-S41_POINT(Moby_ElevatorWithButton_Update, 297) /* rac1.moby.lift_l05.update */
+-S41_POINT(Moby_OceanRilgar_Update, 298) /* rac1.moby.pulsing_marker.update */
+-S41_POINT(Moby_Class893_Update, 299) /* rac1.moby.class_893.update */
+-S41_POINT(Moby_Class895_Update, 300) /* rac1.moby.triggered_rotor.update */
+-S41_POINT(Moby_HoverboardGirl_Update, 301) /* rac1.moby.hoverboard_girl.update */
+-S41_POINT(Moby_QwarksBouncer_Update, 302) /* rac1.moby.bouncer.update */
+-S41_POINT(Moby_ShadySalesman_Update, 303) /* rac1.moby.shady_salesman.update */
+-S41_POINT(Moby_BlargGun_Update, 304) /* rac1.moby.blarg_gun.update */
+-S41_POINT(Moby_Class982_Update, 305) /* rac1.moby.water_plane_marker.update */
+-S41_POINT(Moby_Television_Update, 306) /* rac1.moby.bobbing_moby_l05.update */
+-S41_POINT(Moby_Taxi998_Update, 307) /* rac1.moby.pickup_l05.update */
+-S41_POINT(Moby_QwarksTrailer_Update, 308) /* rac1.moby.qwarks_trailer.update */
+-S41_POINT(Moby_HoverboardRing_Update, 309) /* rac1.moby.moby1139.update */
+-S41_POINT(Moby_Class1347_Update, 310) /* rac1.moby.challenge.update */
+-S41_POINT(Moby_Lamp1511_Update, 311) /* rac1.moby.mine_moby.update */
+-S41_POINT(Moby_Class1550_Update, 312) /* rac1.moby.moby1550.update */
+-S41_POINT(Moby_HangarDoor_Update, 313) /* rac1.moby.orbiting_platform.update */
+-S41_POINT(Moby_GadgebotSpawnContainer_Update, 314) /* rac1.moby.moby302.update */
+-S41_POINT(Moby_GadgebotSpawnPad_Update, 315) /* rac1.moby.moby303.update */
+-S41_POINT(Moby_Class367_Update, 316) /* rac1.moby.moby367.update */
+-S41_POINT(Moby_Frog_Update, 317) /* rac1.moby.frog.update */
+-S41_POINT(Moby_Gadgebot_Update, 318) /* rac1.moby.gadgebot.update */
+-S41_POINT(Moby_ToxicGasVent_Update, 319) /* rac1.moby.swinging_hazard.update */
+-S41_POINT(Moby_Class1021_Update, 320) /* rac1.moby.door_ring.update */
+-S41_POINT(Moby_Class1028_Update, 321) /* rac1.moby.drawbridge.update */
+-S41_POINT(Moby_Class1035_Update, 322) /* rac1.moby.class_1035.update */
+-S41_POINT(Moby_EnergySphereHolder_Update, 323) /* rac1.moby.collectible_spawner.update */
+-S41_POINT(Moby_Class1039_Update, 324) /* rac1.moby.trigger_lists.update */
+-S41_POINT(Moby_EnergySphere_Update, 325) /* rac1.moby.moby1040.update */
+-S41_POINT(Moby_AlienSnapper_Update, 326) /* rac1.moby.moby1048.update */
+-S41_POINT(Moby_AlienQueen_Update, 327) /* rac1.moby.alien_queen.update */
+-S41_POINT(Moby_Class1054_Update, 328) /* rac1.moby.moby1054.update */
+-S41_POINT(Moby_Class1061_Update, 329) /* rac1.moby.callable_lift.update */
+-S41_POINT(Moby_Class1062_Update, 330) /* rac1.moby.class_1062.update */
+-S41_POINT(Moby_Class1066_Update, 331) /* rac1.moby.launch_trigger.update */
+-S41_POINT(Moby_BlargSpaceCommando_Update, 332) /* rac1.moby.moby1068.update */
+-S41_POINT(Moby_Class1083_Update, 333) /* rac1.moby.camera_takeover_trigger.update */
+-S41_POINT(Moby_Class1085_Update, 334) /* rac1.moby.spinning_debris.update */
+-S41_POINT(Moby_Class1091_Update, 335) /* rac1.moby.bobbing_moby.update */
+-S41_POINT(Moby_Fred_Update, 336) /* rac1.moby.moby1105.update */
+-S41_POINT(Moby_Class1108_Update, 337) /* rac1.moby.moby1108.update */
+-S41_POINT(Moby_Shuttle_Update, 338) /* rac1.moby.shuttle.update */
+-S41_POINT(Moby_RedButton_Update, 339) /* rac1.moby.red_button.update */
+-S41_POINT(Moby_Class1123_Update, 340) /* rac1.moby.moby1123.update */
+-S41_POINT(Moby_BotDoorLock_Update, 341) /* rac1.moby.moby1302.update */
+-S41_POINT(Moby_Class1348_Update, 342) /* rac1.moby.class_1348.update */
+-S41_POINT(Moby_Class1512_Update, 343) /* rac1.moby.spark_emitter.update */
+-S41_POINT(Moby_Class1551_Update, 344) /* rac1.moby.sparks_trigger_l06.update */
+-S41_POINT(Moby_Mushroom_Update, 345) /* rac1.moby.spawn_child_and_delete.update */
+-S41_POINT(Moby_Class1660_Update, 346) /* rac1.moby.break_on_hit_blarg.update */
+-S41_POINT(Moby_Class1898_Update, 347) /* rac1.moby.moby1898.update */
+-S41_POINT(Moby_TaxiPlatform_Update, 348) /* rac1.moby.taxi_platform_38.update */
+-S41_POINT(Moby_TaxiPlatform1474_Update, 349) /* rac1.moby.taxi_platform_1474.update */
+-S41_POINT(Moby_Class436_Update, 350) /* rac1.moby.moby436.update */
+-S41_POINT(Moby_Class317_Update, 351) /* rac1.moby.ambient_stream_l07.update */
+-S41_POINT(Moby_PurpleShip_Update, 352) /* rac1.moby.purple_ship_529.update */
+-S41_POINT(Moby_BoltcratePossiblyForMetalDetector_Update, 353) /* rac1.moby.path_train.update */
+-S41_POINT(Moby_Class880_Update, 354) /* rac1.moby.bolt_projectile.update */
+-S41_POINT(Moby_Bomb882_Update, 355) /* rac1.moby.gravity_debris.update */
+-S41_POINT(Moby_TimedActivationPads_Update, 356) /* rac1.moby.timed_pad.update */
+-S41_POINT(Moby_Water902_Update, 357) /* rac1.moby.water_plate.update */
+-S41_POINT(Moby_Class1013_Update, 358) /* rac1.moby.target_driven_slider.update */
+-S41_POINT(Moby_OceanUmbris_Update, 359) /* rac1.moby.audio_stream_trigger.update */
+-S41_POINT(Moby_Bombomatic_Update, 360) /* rac1.moby.lobber_enemy.update */
+-S41_POINT(Moby_Class1046_Update, 361) /* rac1.moby.shockwave.update */
+-S41_POINT(Moby_Class1049_Update, 362) /* rac1.moby.lobbed_bomb.update */
+-S41_POINT(Moby_Sharkigator1059_Update, 363) /* rac1.moby.sharkigator_1059.update */
+-S41_POINT(Moby_Door_Update, 364) /* rac1.moby.door.update */
+-S41_POINT(Moby_Class1069_Update, 365) /* rac1.moby.moby1069.update */
+-S41_POINT(Moby_Class1080_Update, 366) /* rac1.moby.falling_leaf.update */
+-S41_POINT(Moby_Snagglebeast_Update, 367) /* rac1.moby.snagglebeast.update */
+-S41_POINT(Moby_Mine1112_Update, 368) /* rac1.moby.swooper.update */
+-S41_POINT(Moby_Class1113_Update, 369) /* rac1.moby.breakable_prop.update */
+-S41_POINT(Moby_MachinegunTurret_Update, 370) /* rac1.moby.machinegun_turret_1126.update */
+-S41_POINT(Moby_Class1128_Update, 371) /* rac1.moby.moving_moby_l07.update */
+-S41_POINT(Moby_Bridge_Update, 372) /* rac1.moby.bridge.update */
+-S41_POINT(Moby_Class1133_Update, 373) /* rac1.moby.moby1133.update */
+-S41_POINT(Moby_Class1142_Update, 374) /* rac1.moby.moby1142.update */
+-S41_POINT(Moby_Class1552_Update, 375) /* rac1.moby.spark_burst_spawner.update */
+-S41_POINT(Moby_Class1789_Update, 376) /* rac1.moby.moby1789.update */
+-S41_POINT(Moby_Class152_Update, 377) /* rac1.moby.moby152.update */
+-S41_POINT(Moby_Bomb248_Update, 378) /* rac1.moby.bomb_248.update */
+-S41_POINT(Moby_Scoutbot_Update, 379) /* rac1.moby.scoutbot.update */
+-S41_POINT(Moby_BomberTank_Update, 380) /* rac1.moby.bomber_tank.update */
+-S41_POINT(Moby_Class327_Update, 381) /* rac1.moby.moby327.update */
+-S41_POINT(Moby_BlargBombthrower_Update, 382) /* rac1.moby.blarg_bomb_thrower.update */
+-S41_POINT(Moby_Shuttle424_Update, 383) /* rac1.moby.route_platform.update */
+-S41_POINT(Moby_Bomb425_Update, 384) /* rac1.moby.moby425.update */
+-S41_POINT(Moby_Rocket435_Update, 385) /* rac1.moby.guided_rocket.update */
+-S41_POINT(Moby_Class438_Update, 386) /* rac1.moby.moby438.update */
+-S41_POINT(Moby_Class440_Update, 387) /* rac1.moby.cannon.update */
+-S41_POINT(Moby_Class441_Update, 388) /* rac1.moby.falling_debris.update */
+-S41_POINT(Moby_Class444_Update, 389) /* rac1.moby.moby444.update */
+-S41_POINT(Moby_BoltThief_Update, 390) /* rac1.moby.batalia_bolt_thief.update */
+-S41_POINT(Moby_Rocket458_Update, 391) /* rac1.moby.moby458.update */
+-S41_POINT(Moby_Shrub_Update, 392) /* rac1.moby.moby462.update */
+-S41_POINT(Moby_Class463_Update, 393) /* rac1.moby.swarm_leader.update */
+-S41_POINT(Moby_Class467_Update, 394) /* rac1.moby.group_clear.update */
+-S41_POINT(Moby_Class468_Update, 395) /* rac1.moby.gate_swing.update */
+-S41_POINT(Moby_Class600_Update, 396) /* rac1.moby.moby600.update */
+-S41_POINT(Moby_Class621_Update, 397) /* rac1.moby.moby621.update */
+-S41_POINT(Moby_Class648_Update, 398) /* rac1.moby.moby648.update */
+-S41_POINT(Moby_Class671_Update, 399) /* rac1.moby.flicker_light.update */
+-S41_POINT(Moby_BlargParatrooper_Update, 400) /* rac1.moby.paratrooper.update */
+-S41_POINT(Moby_Commando_Update, 401) /* rac1.moby.commando.update */
+-S41_POINT(Moby_BataliaDeserter_Update, 402) /* rac1.moby.deserter.update */
+-S41_POINT(Moby_ThePlumberBatalia_Update, 403) /* rac1.moby.moby1283.update */
+-S41_POINT(Moby_Class1292_Update, 404) /* rac1.moby.fire_bolt.update */
+-S41_POINT(Moby_Class1349_Update, 405) /* rac1.moby.moby1349.update */
+-S41_POINT(Moby_Class1400_Update, 406) /* rac1.moby.moby1400.update */
+-S41_POINT(Moby_Class1553_Update, 407) /* rac1.moby.moby1553.update */
+-S41_POINT(Moby_Class1629_Update, 408) /* rac1.moby.moby1629.update */
+-S41_POINT(Moby_Class1641_Update, 409) /* rac1.moby.moby1641.update */
+-S41_POINT(Moby_Class1649_Update, 410) /* rac1.moby.moby1649.update */
+-S41_POINT(Moby_AirshipPart_Update, 411) /* rac1.moby.airship_part.update */
+-S41_POINT(Moby_Seeker_Update, 412) /* rac1.moby.moby52.update */
+-S41_POINT(Moby_Class193_Update, 413) /* rac1.moby.ground_enemy.update */
+-S41_POINT(Moby_Asteroid_Update, 414) /* rac1.moby.asteroid_belt.update */
+-S41_POINT(Moby_Display_Update, 415) /* rac1.moby.breakable_stack.update */
+-S41_POINT(Moby_Class279_Update, 416) /* rac1.moby.moby279.update */
+-S41_POINT(Moby_Class313_Update, 417) /* rac1.moby.tumbling_debris.update */
+-S41_POINT(Moby_Class320_Update, 418) /* rac1.moby.heavy_tumbling_debris.update */
+-S41_POINT(Moby_Class417_Update, 419) /* rac1.moby.moby417.update */
+-S41_POINT(Moby_Platform664_Update, 420) /* rac1.moby.moby664.update */
+-S41_POINT(Moby_Class1000_Update, 421) /* rac1.moby.moby1000.update */
+-S41_POINT(Moby_Elevator1150_Update, 422) /* rac1.moby.path_platform_l09.update */
+-S41_POINT(Moby_RefuelingStation_Update, 423) /* rac1.moby.pressure_plate.update */
+-S41_POINT(Moby_AirshipPart1181_Update, 424) /* rac1.moby.airship_chain_link.update */
+-S41_POINT(Moby_Turret_Update, 425) /* rac1.moby.mountable_turret.update */
+-S41_POINT(Moby_Class1206_Update, 426) /* rac1.moby.moby1206.update */
+-S41_POINT(Moby_Class1258_Update, 427) /* rac1.moby.enemy_shot.update */
+-S41_POINT(Moby_Barrier_Update, 428) /* rac1.moby.barrier.update */
+-S41_POINT(Moby_Class1293_Update, 429) /* rac1.moby.linked_riser.update */
+-S41_POINT(Moby_Shuttle1766_Update, 430) /* rac1.moby.moby1766.update */
+-S41_POINT(Moby_Spawner1885_Update, 431) /* rac1.moby.moby1885.update */
+-S41_POINT(Moby_SpawnerEgg_Update, 432) /* rac1.moby.moby1886.update */
+-S41_POINT(Moby_Platform1033_Update, 433) /* rac1.moby.moby1033.update */
+-S41_POINT(Moby_Platform1117_Update, 434) /* rac1.moby.bobbing_platform.update */
+-S41_POINT(Moby_Magnetboots_Update, 435) /* rac1.moby.spinning_pickup.update */
+-S41_POINT(Moby_Class22_Update, 436) /* rac1.moby.moby22.update */
+-S41_POINT(Moby_GadgebotTelepotPad_Update, 437) /* rac1.moby.near_hero_sparkle.update */
+-S41_POINT(Moby_Class702_Update, 438) /* rac1.moby.moby702.update */
+-S41_POINT(Moby_Class794_Update, 439) /* rac1.moby.moby794.update */
+-S41_POINT(Moby_Rocket819_Update, 440) /* rac1.moby.moby819.update */
+-S41_POINT(Moby_Class859_Update, 441) /* rac1.moby.moby859.update */
+-S41_POINT(Moby_Bomb938_Update, 442) /* rac1.moby.moby938.update */
+-S41_POINT(Moby_BombthrowerGrass939_Update, 443) /* rac1.moby.timed_shooter.update */
+-S41_POINT(Moby_Class947_Update, 444) /* rac1.moby.electric_spark.update */
+-S41_POINT(Moby_LabDoor_Update, 445) /* rac1.moby.height_glide.update */
+-S41_POINT(Moby_Button_Update, 446) /* rac1.moby.moby1031.update */
+-S41_POINT(Moby_Class1047_Update, 447) /* rac1.moby.moby1047.update */
+-S41_POINT(Moby_Class1067_Update, 448) /* rac1.moby.sound_prop.update */
+-S41_POINT(Moby_Class1090_Update, 449) /* rac1.moby.moby1090.update */
+-S41_POINT(Moby_BlockCave_Update, 450) /* rac1.moby.collectible_trigger.update */
+-S41_POINT(Moby_Screamer_Update, 451) /* rac1.moby.moby1196.update */
+-S41_POINT(Moby_Class1199_Update, 452) /* rac1.moby.moby1199.update */
+-S41_POINT(Moby_ToxicCrab_Update, 453) /* rac1.moby.toxic_crab.update */
+-S41_POINT(Moby_BlargShip_Update, 454) /* rac1.moby.blarg_ship.update */
+-S41_POINT(Moby_Class1240_Update, 455) /* rac1.moby.exhaust_vent.update */
+-S41_POINT(Moby_NanotechUpgradeVendor_Update, 456) /* rac1.moby.nanotech_vendor.update */
+-S41_POINT(Moby_Class1344_Update, 457) /* rac1.moby.moby1344.update */
+-S41_POINT(Moby_Gun_Update, 458) /* rac1.moby.linked_turret.update */
+-S41_POINT(Moby_Class1378_Update, 459) /* rac1.moby.moby1378.update */
+-S41_POINT(Moby_Gate1_Update, 460) /* rac1.moby.swing_door.update */
+-S41_POINT(Moby_Gate2_Update, 461) /* rac1.moby.moby1424.update */
+-S41_POINT(Moby_Class1544_Update, 462) /* rac1.moby.effect_emitter.update */
+-S41_POINT(Moby_Class1555_Update, 463) /* rac1.moby.moby1555.update */
+-S41_POINT(Moby_Class1855_Update, 464) /* rac1.moby.moby1855.update */
+-S41_POINT(Moby_Class1856_Update, 465) /* rac1.moby.moby1856.update */
+-S41_POINT(Moby_Class23_Update, 466) /* rac1.moby.pickup.update */
+-S41_POINT(Moby_Class37_Update, 467) /* rac1.moby.moby37.update */
+-S41_POINT(Moby_Class65_Update, 468) /* rac1.moby.moby65.update */
+-S41_POINT(Moby_Bob_Update, 469) /* rac1.moby.moby90.update */
+-S41_POINT(Moby_ResortOwner_Update, 470) /* rac1.moby.moby114.update */
+-S41_POINT(Moby_FredPokitaru_Update, 471) /* rac1.moby.pokitaru_vendor.update */
+-S41_POINT(Moby_Teleporter318_Update, 472) /* rac1.moby.moby318.update */
+-S41_POINT(Moby_Class361_Update, 473) /* rac1.moby.moby361.update */
+-S41_POINT(Moby_Class1009_Update, 474) /* rac1.moby.class_1009.update */
+-S41_POINT(Moby_Class1017_Update, 475) /* rac1.moby.fireball.update */
+-S41_POINT(Moby_Rocket1034_Update, 476) /* rac1.moby.moby1034.update */
+-S41_POINT(Moby_PokitaruBoat_Update, 477) /* rac1.moby.pokitaru_boat.update */
+-S41_POINT(Moby_OceanPokitaru_Update, 478) /* rac1.moby.ocean.update */
+-S41_POINT(Moby_Class1156_Update, 479) /* rac1.moby.cutscene_controller.update */
+-S41_POINT(Moby_Class1157_Update, 480) /* rac1.moby.moby1157.update */
+-S41_POINT(Moby_Class1158_Update, 481) /* rac1.moby.moby1158.update */
+-S41_POINT(Moby_Class1159_Update, 482) /* rac1.moby.moby1159.update */
+-S41_POINT(Moby_SeesawPlatform_Update, 483) /* rac1.moby.moby1178.update */
+-S41_POINT(Moby_ThrusterPackLock_Update, 484) /* rac1.moby.moby1179.update */
+-S41_POINT(Moby_Class1180_Update, 485) /* rac1.moby.moby1180.update */
+-S41_POINT(Moby_Ammocrate_Update, 486) /* rac1.moby.ship_collider.update */
+-S41_POINT(Moby_Class1219_Update, 487) /* rac1.moby.moby1219.update */
+-S41_POINT(Moby_Psytcopus_Update, 488) /* rac1.moby.psytcopus.update */
+-S41_POINT(Moby_JetFighter_Update, 489) /* rac1.moby.jet_fighter.update */
+-S41_POINT(Moby_Puffoid_Update, 490) /* rac1.moby.moby1246.update */
+-S41_POINT(Moby_Class1248_Update, 491) /* rac1.moby.gate.update */
+-S41_POINT(Moby_OilTankerFront_Update, 492) /* rac1.moby.moby1264.update */
+-S41_POINT(Moby_Class1265_Update, 493) /* rac1.moby.bubbling_vent.update */
+-S41_POINT(Moby_EnergySphere1297_Update, 494) /* rac1.moby.moby1297.update */
+-S41_POINT(Moby_BlargShip1319_Update, 495) /* rac1.moby.flying_craft.update */
+-S41_POINT(Moby_Class1350_Update, 496) /* rac1.moby.moby1350.update */
+-S41_POINT(Moby_Class1524_Update, 497) /* rac1.moby.bubble.update */
+-S41_POINT(Moby_Class1903_Update, 498) /* rac1.moby.pokitaru_surface_near.update */
+-S41_POINT(Moby_Class1919_Update, 499) /* rac1.moby.pokitaru_surface_far.update */
+-S41_POINT(Moby_Class19_Update, 500) /* rac1.moby.moby19.update */
+-S41_POINT(Moby_Class238_Update, 501) /* rac1.moby.hoven_troll.update */
+-S41_POINT(Moby_Platform240_Update, 502) /* rac1.moby.hoven_platform.update */
+-S41_POINT(Moby_Miner_Update, 503) /* rac1.moby.miner.update */
+-S41_POINT(Moby_Class293_Update, 504) /* rac1.moby.moby293.update */
+-S41_POINT(Moby_BlargTrooper294_Update, 505) /* rac1.moby.moby294.update */
+-S41_POINT(Moby_BlargHelicopter326_Update, 506) /* rac1.moby.moby326.update */
+-S41_POINT(Moby_Edwina_Update, 507) /* rac1.moby.edwina.update */
+-S41_POINT(Moby_Helicopter_Update, 508) /* rac1.moby.moby336.update */
+-S41_POINT(Moby_CraneArm_Update, 509) /* rac1.moby.moby339.update */
+-S41_POINT(Moby_WaterReservoir_Update, 510) /* rac1.moby.water_reservoir.update */
+-S41_POINT(Moby_Rocket409_Update, 511) /* rac1.moby.hoven_shot.update */
+-S41_POINT(Moby_Class422_Update, 512) /* rac1.moby.hoven_challenge.update */
+-S41_POINT(Moby_Class1259_Update, 513) /* rac1.moby.moby1259.update */
+-S41_POINT(Moby_HovenTurret_Update, 514) /* rac1.moby.moby1267.update */
+-S41_POINT(Moby_Mine1269_Update, 515) /* rac1.moby.hoven_homing_mine.update */
+-S41_POINT(Moby_PlanetbusterMaximusPart_Update, 516) /* rac1.moby.planetbuster_part.update */
+-S41_POINT(Moby_HomingMineSpawner_Update, 517) /* rac1.moby.door_switch.update */
+-S41_POINT(Moby_Class1345_Update, 518) /* rac1.moby.moby1345.update */
+-S41_POINT(Moby_BlargCommander_Update, 519) /* rac1.moby.blarg_commander.update */
+-S41_POINT(Moby_Class1404_Update, 520) /* rac1.moby.cutscene_volume_trigger.update */
+-S41_POINT(Moby_Class1557_Update, 521) /* rac1.moby.class_1557.update */
+-S41_POINT(Moby_Class1901_Update, 522) /* rac1.moby.moby1901.update */
+-S41_POINT(Moby_Class6_Update, 523) /* rac1.moby.clip_volume_trigger.update */
+-S41_POINT(Moby_Elevator21_Update, 524) /* rac1.moby.elevator_21.update */
+-S41_POINT(Moby_BlargTurret_Update, 525) /* rac1.moby.blarg_turret.update */
+-S41_POINT(Moby_BlargGunner_Update, 526) /* rac1.moby.gem_lock_turret.update */
+-S41_POINT(Moby_Robosquawker_Update, 527) /* rac1.moby.robosquawker.update */
+-S41_POINT(Moby_FighterJet69_Update, 528) /* rac1.moby.fighter_jet_69.update */
+-S41_POINT(Moby_Rocket82_Update, 529) /* rac1.moby.homing_rocket82.update */
+-S41_POINT(Moby_Mine83_Update, 530) /* rac1.moby.moby83.update */
+-S41_POINT(Moby_BlargSpaceFighter_Update, 531) /* rac1.moby.blarg_space_fighter.update */
+-S41_POINT(Moby_BlargSpaceFighter111_Update, 532) /* rac1.moby.blarg_fighter111.update */
+-S41_POINT(Moby_Class127_Update, 533) /* rac1.moby.rotating_door.update */
+-S41_POINT(Moby_ForcefieldTower_Update, 534) /* rac1.moby.forcefield_tower.update */
+-S41_POINT(Moby_Asteroid212_Update, 535) /* rac1.moby.drifting_blob.update */
+-S41_POINT(Moby_Ammocrate224_Update, 536) /* rac1.moby.ship_pickup.update */
+-S41_POINT(Moby_Class231_Update, 537) /* rac1.moby.switch.update */
+-S41_POINT(Moby_Rocket295_Update, 538) /* rac1.moby.rocket295.update */
+-S41_POINT(Moby_Class352_Update, 539) /* rac1.moby.fade_in_hold_out.update */
+-S41_POINT(Moby_QwarksStarfighterPart_Update, 540) /* rac1.moby.qwark_starfighter_part.update */
+-S41_POINT(Moby_QwarksStarfighterPart389_Update, 541) /* rac1.moby.starfighter_part.update */
+-S41_POINT(Moby_Forcefield_Update, 542) /* rac1.moby.gem_lock_pickup.update */
+-S41_POINT(Moby_PurpleShip533_Update, 543) /* rac1.moby.purple_ship_533.update */
+-S41_POINT(Moby_Class558_Update, 544) /* rac1.moby.help_volume.update */
+-S41_POINT(Moby_Class667_Update, 545) /* rac1.moby.moby_state_relay.update */
+-S41_POINT(Moby_Class674_Update, 546) /* rac1.moby.controlled_gate.update */
+-S41_POINT(Moby_Class1238_Update, 547) /* rac1.moby.projectile_l13.update */
+-S41_POINT(Moby_PoisonVessel_Update, 548) /* rac1.moby.moby1261.update */
+-S41_POINT(Moby_BlargSpaceCommando1262_Update, 549) /* rac1.moby.blarg_space_commando.update */
+-S41_POINT(Moby_Class1263_Update, 550) /* rac1.moby.bobbing_lights.update */
+-S41_POINT(Moby_Class1270_Update, 551) /* rac1.moby.lift1270.update */
+-S41_POINT(Moby_Class1271_Update, 552) /* rac1.moby.class_1271.update */
+-S41_POINT(Moby_Class1353_Update, 553) /* rac1.moby.moby1353.update */
+-S41_POINT(Moby_Class1403_Update, 554) /* rac1.moby.class_1403.update */
+-S41_POINT(Moby_Class1558_Update, 555) /* rac1.moby.sparks_trigger_l13.update */
+-S41_POINT(Moby_Class1577_Update, 556) /* rac1.moby.watch_mobys.update */
+-S41_POINT(Moby_Class1632_Update, 557) /* rac1.moby.moby1632.update */
+-S41_POINT(Moby_Class1634_Update, 558) /* rac1.moby.moby1634.update */
+-S41_POINT(Moby_BlargShip1805_Update, 559) /* rac1.moby.moby1805.update */
+-S41_POINT(Moby_Platform903_Update, 560) /* rac1.moby.keyframe_platform.update */
+-S41_POINT(Moby_BlargHeavyInterceptor_Update, 561) /* rac1.moby.moby8.update */
+-S41_POINT(Moby_Plasmabot_Update, 562) /* rac1.moby.plasmabot.update */
+-S41_POINT(Moby_MachinegunTurret30_Update, 563) /* rac1.moby.machinegun_turret_30.update */
+-S41_POINT(Moby_Minibomber_Update, 564) /* rac1.moby.minibomber.update */
+-S41_POINT(Moby_Class81_Update, 565) /* rac1.moby.moby81.update */
+-S41_POINT(Moby_Plasmabot211_Update, 566) /* rac1.moby.moby211.update */
+-S41_POINT(Moby_PlasmabotHatch_Update, 567) /* rac1.moby.moby250.update */
+-S41_POINT(Moby_Platform309_Update, 568) /* rac1.moby.moby309.update */
+-S41_POINT(Moby_Class325_Update, 569) /* rac1.moby.debris_particle.update */
+-S41_POINT(Moby_Class386_Update, 570) /* rac1.moby.gem_lock_sentry.update */
+-S41_POINT(Moby_Class403_Update, 571) /* rac1.moby.race_debris.update */
+-S41_POINT(Moby_Shuttle557_Update, 572) /* rac1.moby.path_lift.update */
+-S41_POINT(Moby_Class610_Update, 573) /* rac1.moby.moby610.update */
+-S41_POINT(Moby_Mine643_Update, 574) /* rac1.moby.mine_l14.update */
+-S41_POINT(Moby_Class681_Update, 575) /* rac1.moby.sweeping_bolt.update */
+-S41_POINT(Moby_Class684_Update, 576) /* rac1.moby.class_684.update */
+-S41_POINT(Moby_Elevator685_Update, 577) /* rac1.moby.moby685.update */
+-S41_POINT(Moby_Taxi712_Update, 578) /* rac1.moby.taxi.update */
+-S41_POINT(Moby_QwarkOltanis_Update, 579) /* rac1.moby.moby851.update */
+-S41_POINT(Moby_Jet_Update, 580) /* rac1.moby.moby908.update */
+-S41_POINT(Moby_Jet921_Update, 581) /* rac1.moby.oltanis_jet.update */
+-S41_POINT(Moby_Rocket922_Update, 582) /* rac1.moby.flyer.update */
+-S41_POINT(Moby_BoltThief923_Update, 583) /* rac1.moby.bolt_thief.update */
+-S41_POINT(Moby_Sam_Update, 584) /* rac1.moby.moby924.update */
+-S41_POINT(Moby_Mine933_Update, 585) /* rac1.moby.floating_mine.update */
+-S41_POINT(Moby_Class1193_Update, 586) /* rac1.moby.bouncing_spark.update */
+-S41_POINT(Moby_Class1224_Update, 587) /* rac1.moby.moby1224.update */
+-S41_POINT(Moby_Class1331_Update, 588) /* rac1.moby.moby1331.update */
+-S41_POINT(Moby_Class1352_Update, 589) /* rac1.moby.triggered_unlock.update */
+-S41_POINT(Moby_Morphoray1354_Update, 590) /* rac1.moby.collectible_pickup.update */
+-S41_POINT(Moby_Class1395_Update, 591) /* rac1.moby.moby1395.update */
+-S41_POINT(Moby_Class1397_Update, 592) /* rac1.moby.moby1397.update */
+-S41_POINT(Moby_Button1416_Update, 593) /* rac1.moby.step_on_switch.update */
+-S41_POINT(Moby_BlargHeavyInterceptor1417_Update, 594) /* rac1.moby.blarg_interceptor.update */
+-S41_POINT(Moby_Class1418_Update, 595) /* rac1.moby.queue_effect_draw.update */
+-S41_POINT(Moby_Class1559_Update, 596) /* rac1.moby.skill_point.update */
+-S41_POINT(Moby_Sentrybot_Update, 597) /* rac1.moby.sentrybot.update */
+-S41_POINT(Moby_Rocket49_Update, 598) /* rac1.moby.projectile.update */
+-S41_POINT(Moby_Class67_Update, 599) /* rac1.moby.moby67.update */
+-S41_POINT(Moby_Class256_Update, 600) /* rac1.moby.class_256.update */
+-S41_POINT(Moby_Class1427_Update, 601) /* rac1.moby.scale_fade_and_delete.update */
+-S41_POINT(Moby_Class1523_Update, 602) /* rac1.moby.moby1523.update */
+-S41_POINT(Moby_Mine77_Update, 603) /* rac1.moby.moby77.update */
+-S41_POINT(Moby_Class78_Update, 604) /* rac1.moby.moby78.update */
+-S41_POINT(Moby_Gate92_Update, 605) /* rac1.moby.sliding_gate.update */
+-S41_POINT(Moby_Gate93_Update, 606) /* rac1.moby.clip_volume_door.update */
+-S41_POINT(Moby_Spiderbot_Update, 607) /* rac1.moby.spiderbot.update */
+-S41_POINT(Moby_Class148_Update, 608) /* rac1.moby.class_148.update */
+-S41_POINT(Moby_Class154_Update, 609) /* rac1.moby.hit_reaction_effect_alt.update */
+-S41_POINT(Moby_Door196_Update, 610) /* rac1.moby.moving_moby.update */
+-S41_POINT(Moby_ConstructionArm_Update, 611) /* rac1.moby.construction_arm.update */
+-S41_POINT(Moby_Helicopter233_Update, 612) /* rac1.moby.helicopter.update */
+-S41_POINT(Moby_SentrybotAlarm_Update, 613) /* rac1.moby.sentrybot_alarm.update */
+-S41_POINT(Moby_UltramechUnlimited_Update, 614) /* rac1.moby.ultramech.update */
+-S41_POINT(Moby_Class655_Update, 615) /* rac1.moby.class_655.update */
+-S41_POINT(Moby_Class934_Update, 616) /* rac1.moby.moby934.update */
+-S41_POINT(Moby_Class937_Update, 617) /* rac1.moby.class_937.update */
+-S41_POINT(Moby_UnderwaterRing_Update, 618) /* rac1.moby.underwater_ring.update */
+-S41_POINT(Moby_ConveyorBelt1250_Update, 619) /* rac1.moby.side_drift.update */
+-S41_POINT(Moby_PoisonVessel1257_Update, 620) /* rac1.moby.poison_vessel.update */
+-S41_POINT(Moby_BoltGrabber_Update, 621) /* rac1.moby.moby1388.update */
+-S41_POINT(Moby_Class1394_Update, 622) /* rac1.moby.moby1257_spawner.update */
+-S41_POINT(Moby_Class1405_Update, 623) /* rac1.moby.ripple_strips_moby.update */
+-S41_POINT(Moby_Class1419_Update, 624) /* rac1.moby.moby1419.update */
+-S41_POINT(Moby_Class1425_Update, 625) /* rac1.moby.class_1425.update */
+-S41_POINT(Moby_Codebot_Update, 626) /* rac1.moby.moby1428.update */
+-S41_POINT(Moby_CodebotSlot_Update, 627) /* rac1.moby.codebot_slot.update */
+-S41_POINT(Moby_UltramechScientist_Update, 628) /* rac1.moby.ultramech_scientist.update */
+-S41_POINT(Moby_GiantClankPad_Update, 629) /* rac1.moby.giant_clank_pad.update */
+-S41_POINT(Moby_Class1469_Update, 630) /* rac1.moby.moby1469.update */
+-S41_POINT(Moby_Class1560_Update, 631) /* rac1.moby.boss_slot_effect.update */
+-S41_POINT(Moby_Rocket50_Update, 632) /* rac1.moby.homing_projectile.update */
+-S41_POINT(Moby_Rocket1475_Update, 633) /* rac1.moby.homing_spark_1475.update */
+-S41_POINT(Moby_Class257_Update, 634) /* rac1.moby.moby257.update */
+-S41_POINT(Moby_Bomb281_Update, 635) /* rac1.moby.thrown_bomb.update */
+-S41_POINT(Moby_Rocket470_Update, 636) /* rac1.moby.moby470.update */
+-S41_POINT(Moby_ConveyorBelt471_Update, 637) /* rac1.moby.moby471.update */
+-S41_POINT(Moby_TestDummy_Update, 638) /* rac1.moby.test_dummy.update */
+-S41_POINT(Moby_WallButton_Update, 639) /* rac1.moby.moby546.update */
+-S41_POINT(Moby_Class552_Update, 640) /* rac1.moby.moby552.update */
+-S41_POINT(Moby_TestDummyOnHoverboard_Update, 641) /* rac1.moby.hoverboard_racer.update */
+-S41_POINT(Moby_BlargEliteCommando_Update, 642) /* rac1.moby.floating_enemy.update */
+-S41_POINT(Moby_Door647_Update, 643) /* rac1.moby.moby647.update */
+-S41_POINT(Moby_TestDummyDoor_Update, 644) /* rac1.moby.moby650.update */
+-S41_POINT(Moby_Class654_Update, 645) /* rac1.moby.moby654.update */
+-S41_POINT(Moby_Class800_Update, 646) /* rac1.moby.moby800.update */
+-S41_POINT(Moby_ArmedTransport_Update, 647) /* rac1.moby.armed_transport.update */
+-S41_POINT(Moby_HelpDeskLady_Update, 648) /* rac1.moby.watcher.update */
+-S41_POINT(Moby_Class1387_Update, 649) /* rac1.moby.moby1387.update */
+-S41_POINT(Moby_BoltThief1401_Update, 650) /* rac1.moby.crate_platform.update */
+-S41_POINT(Moby_Taxi1410_Update, 651) /* rac1.moby.path_pickup.update */
+-S41_POINT(Moby_GrindrailGate_Update, 652) /* rac1.moby.moby1439.update */
+-S41_POINT(Moby_GrindrailGate1441_Update, 653) /* rac1.moby.moby1441.update */
+-S41_POINT(Moby_GrindrailButton_Update, 654) /* rac1.moby.moby1442.update */
+-S41_POINT(Moby_GrindrailBarrier_Update, 655) /* rac1.moby.ring_effect.update */
+-S41_POINT(Moby_Chomper_Update, 656) /* rac1.moby.wandering_helper.update */
+-S41_POINT(Moby_GadgetronCeo_Update, 657) /* rac1.moby.challenge_npc.update */
+-S41_POINT(Moby_Class1561_Update, 658) /* rac1.moby.banner_trigger.update */
+-S41_POINT(Moby_Class1667_Update, 659) /* rac1.moby.path_walker.update */
+-S41_POINT(Moby_Class1812_Update, 660) /* rac1.moby.spark_ring_emitter.update */
+-S41_POINT(Moby_Elevator1826_Update, 661) /* rac1.moby.elevator_platform.update */
+-S41_POINT(Moby_GadgetronSign_Update, 662) /* rac1.moby.spinning_object.update */
+-S41_POINT(Moby_Class1923_Update, 663) /* rac1.moby.target_activator.update */
+-S41_POINT(Moby_Class1943_Update, 664) /* rac1.moby.env_map_a.update */
+-S41_POINT(Moby_Class1947_Update, 665) /* rac1.moby.class_1947.update */
+-S41_POINT(Moby_Class1948_Update, 666) /* rac1.moby.env_map_b.update */
+-S41_POINT(Moby_Class1907_Update, 667) /* rac1.moby.class_1907.update */
+-S41_POINT(Moby_Class1953_Update, 668) /* rac1.moby.env_map_c.update */
+-S41_POINT(Moby_Class99_Update, 669) /* rac1.moby.moby99.update */
+-S41_POINT(Moby_DreksFleetTurret_Update, 670) /* rac1.moby.fleet_turret.update */
+-S41_POINT(Moby_Class669_Update, 671) /* rac1.moby.moby669.update */
+-S41_POINT(Moby_Class835_Update, 672) /* rac1.moby.moby835.update */
+-S41_POINT(Moby_Door1359_Update, 673) /* rac1.moby.stops_platform.update */
+-S41_POINT(Moby_Class1368_Update, 674) /* rac1.moby.moby1368.update */
+-S41_POINT(Moby_FighterJet1379_Update, 675) /* rac1.moby.fighter_jet_1379.update */
+-S41_POINT(Moby_MagnetElevator_Update, 676) /* rac1.moby.moby1380.update */
+-S41_POINT(Moby_RobotDog1382_Update, 677) /* rac1.moby.moby1382.update */
+-S41_POINT(Moby_Shuttle1448_Update, 678) /* rac1.moby.moby1448.update */
+-S41_POINT(Moby_Class1470_Update, 679) /* rac1.moby.moby1470.update */
+-S41_POINT(Moby_Class1562_Update, 680) /* rac1.moby.moby750_spark_trigger.update */
+-S41_POINT(Moby_Class1772_Update, 681) /* rac1.moby.fleet_reflection.update */
+-S41_POINT(Moby_BlargShip1843_Update, 682) /* rac1.moby.moby1843.update */
+-S41_POINT(Moby_Class1873_Update, 683) /* rac1.moby.moby1873.update */
+-S41_POINT(Moby_Class1876_Update, 684) /* rac1.moby.moby1876.update */
+-S41_POINT(Moby_Rocket41_Update, 685) /* rac1.moby.moby41.update */
+-S41_POINT(Moby_Rocket564_Update, 686) /* rac1.moby.moby564.update */
+-S41_POINT(Moby_Mine568_Update, 687) /* rac1.moby.moby568.update */
+-S41_POINT(Moby_Class582_Update, 688) /* rac1.moby.path_junction.update */
+-S41_POINT(Moby_ThrusterPackLockGreen_Update, 689) /* rac1.moby.energy_field_emitter.update */
+-S41_POINT(Moby_ThrusterPackLockRed_Update, 690) /* rac1.moby.timed_lift.update */
+-S41_POINT(Moby_FloatingPlatform587_Update, 691) /* rac1.moby.sinking_platform.update */
+-S41_POINT(Moby_Class624_Update, 692) /* rac1.moby.falling_fireball.update */
+-S41_POINT(Moby_Class628_Update, 693) /* rac1.moby.moby628.update */
+-S41_POINT(Moby_Class644_Update, 694) /* rac1.moby.vendor_moby.update */
+-S41_POINT(Moby_Class885_Update, 695) /* rac1.moby.hit_trigger.update */
+-S41_POINT(Moby_Class983_Update, 696) /* rac1.moby.homing_spark_983.update */
+-S41_POINT(Moby_DrekFightMissile_Update, 697) /* rac1.moby.moby1355.update */
+-S41_POINT(Moby_Class1381_Update, 698) /* rac1.moby.moby1381.update */
+-S41_POINT(Moby_Class1392_Update, 699) /* rac1.moby.moby1392.update */
+-S41_POINT(Moby_Class1402_Update, 700) /* rac1.moby.moby1402.update */
+-S41_POINT(Moby_DrekFinalBossRobot_Update, 701) /* rac1.moby.final_boss.update */
+-S41_POINT(Moby_Class1432_Update, 702) /* rac1.moby.class_1432.update */
+-S41_POINT(Moby_DeplanetizerGun_Update, 703) /* rac1.moby.moby1434.update */
+-S41_POINT(Moby_RocketTank_Update, 704) /* rac1.moby.moby1454.update */
+-S41_POINT(Moby_Class1563_Update, 705) /* rac1.moby.moby1563.update */
+-S41_POINT(Moby_DeplanetizerGun1568_Update, 706) /* rac1.moby.moby1568.update */
+-S41_POINT(Moby_Class1584_Update, 707) /* rac1.moby.moby1584.update */
+-S41_POINT(Moby_Class1799_Update, 708) /* rac1.moby.moby1799.update */
+-S41_POINT(Moby_Gadgebot1906_Update, 709) /* rac1.moby.moby1906.update */
++S1_POINT(Space_Transition, 73) /* rac1.space.transition */
++S1_POINT(Level_InitializeRuntime, 74) /* rac1.level.initialize_runtime */
++S1_POINT(Moby_Class1750_Update, 75) /* rac1.moby.class_1750.update */
++S41_POINT(Moby_Class676_Update, 76) /* rac1.moby.class_676.update */
++S41_POINT(Moby_Class482_Update, 77) /* rac1.moby.class_482.update */
++S41_POINT(Moby_Class809_Update, 78) /* rac1.moby.texture_scroll.update */
++S41_POINT(Moby_CameraObject_Update, 79) /* rac1.moby.camera_object.update */
++S41_POINT(Moby_Vendor_Update, 80) /* rac1.moby.light_beam.update */
++S41_POINT(Moby_Bolt_Update, 81) /* rac1.moby.bolt.update */
++S41_POINT(Moby_Wrench_Update, 82) /* rac1.moby.wrench.update */
++S41_POINT(Moby_Mine_Update, 83) /* rac1.moby.mine.update */
++S41_POINT(Moby_Class112_Update, 84) /* rac1.moby.spin_fade_out.update */
++S41_POINT(Moby_Class121_Update, 85) /* rac1.moby.hero_bomb.update */
++S41_POINT(Moby_Class122_Update, 86) /* rac1.moby.falling_spark.update */
++S41_POINT(Moby_NanotechCrateFragment_Update, 87) /* rac1.moby.debris_bounce.update */
++S41_POINT(Moby_GoldDevastatorMissile_Update, 88) /* rac1.moby.missile.update */
++S41_POINT(Moby_Visibomb_Update, 89) /* rac1.moby.moby163.update */
++S41_POINT(Moby_Class166_Update, 90) /* rac1.moby.moby166.update */
++S41_POINT(Moby_Class167_Update, 91) /* rac1.moby.moby167.update */
++S41_POINT(Moby_VisibombMissile_Update, 92) /* rac1.moby.visibomb_missile.update */
++S41_POINT(Moby_Taunter_Update, 93) /* rac1.moby.moby175.update */
++S41_POINT(Moby_Pyrocitor_Update, 94) /* rac1.moby.pyrocitor.update */
++S41_POINT(Moby_Class179_Update, 95) /* rac1.moby.moby179.update */
++S41_POINT(Moby_Walloper_Update, 96) /* rac1.moby.moby180.update */
++S41_POINT(Moby_Morphoray_Update, 97) /* rac1.moby.morphoray.update */
++S41_POINT(Moby_DoomBot_Update, 98) /* rac1.moby.doom_bot.update */
++S41_POINT(Moby_Trespasser_Update, 99) /* rac1.moby.moby188.update */
++S41_POINT(Moby_MineGlove_Update, 100) /* rac1.moby.mine_glove.update */
++S41_POINT(Moby_BombGlove_Update, 101) /* rac1.moby.moby192.update */
++S41_POINT(Moby_Decoy_Update, 102) /* rac1.moby.thrown_object.update */
++S41_POINT(Moby_DevestatorAmmo_Update, 103) /* rac1.moby.ammo_pickup.update */
++S41_POINT(Moby_SwingshotHook_Update, 104) /* rac1.moby.moby209.update */
++S41_POINT(Moby_GloveOfDoom_Update, 105) /* rac1.moby.carrier.update */
++S41_POINT(Moby_Bomb_Update, 106) /* rac1.moby.bomb_230.update */
++S41_POINT(Moby_MorphorayChicken_Update, 107) /* rac1.moby.morphoray_chicken.update */
++S41_POINT(Moby_Class305_Update, 108) /* rac1.moby.moby305.update */
++S41_POINT(Moby_Class428_Update, 109) /* rac1.moby.moby428.update */
++S41_POINT(Moby_Ryno_Update, 110) /* rac1.moby.ryno.update */
++S41_POINT(Moby_Rocket_Update, 111) /* rac1.moby.rocket_steer.update */
++S41_POINT(Moby_Drone_Update, 112) /* rac1.moby.drone.update */
++S41_POINT(Moby_BoltCrate_Update, 113) /* rac1.moby.crate.update */
++S41_POINT(Moby_VeldinShip_Update, 114) /* rac1.moby.veldin_ship.update */
++S41_POINT(Moby_DecoyGlove_Update, 115) /* rac1.moby.decoy_glove.update */
++S41_POINT(Moby_MetalDetector_Update, 116) /* rac1.moby.target_tracker.update */
++S41_POINT(Moby_Helipack_Update, 117) /* rac1.moby.clank_pack.update */
++S41_POINT(Moby_Class639_Update, 118) /* rac1.moby.moby639.update */
++S41_POINT(Moby_HornyToad_Update, 119) /* rac1.moby.horny_toad.update */
++S41_POINT(Moby_Infobot_Update, 120) /* rac1.moby.infobot.update */
++S41_POINT(Moby_ParticleSpawnerSmokeFire_Update, 121) /* rac1.moby.particle_field.update */
++S41_POINT(Moby_Class775_Update, 122) /* rac1.moby.grow_and_fade_out.update */
++S41_POINT(Moby_Class804_Update, 123) /* rac1.moby.trail_moby.update */
++S41_POINT(Moby_NanotechBall_Update, 124) /* rac1.moby.nanotech_ball.update */
++S41_POINT(Moby_ClankCutsceneTrigger_Update, 125) /* rac1.moby.moby834.update */
++S41_POINT(Moby_Suckcannon_Update, 126) /* rac1.moby.suck_cannon.update */
++S41_POINT(Moby_RedOrb_Update, 127) /* rac1.moby.pulsing_color_moby.update */
++S41_POINT(Moby_Class1138_Update, 128) /* rac1.moby.quad_moby.update */
++S41_POINT(Moby_VendorOrb_Update, 129) /* rac1.moby.moby1143.update */
++S41_POINT(Moby_Hydrodisplacer_Update, 130) /* rac1.moby.hydrodisplacer_pad.update */
++S41_POINT(Moby_PilotsHelmet_Update, 131) /* rac1.moby.moby1290.update */
++S41_POINT(Moby_Class1413_Update, 132) /* rac1.moby.moby1413.update */
++S41_POINT(Moby_VeldinRobotEnemy_Update, 133) /* rac1.moby.vendor.update */
++S41_POINT(Moby_Class1471_Update, 134) /* rac1.moby.beam_slot_manager.update */
++S41_POINT(Moby_Class1545_Update, 135) /* rac1.moby.moby1545.update */
++S41_POINT(Moby_Pterodactyl_Update, 136) /* rac1.moby.path_follow_moby.update */
++S41_POINT(Moby_BombthrowerGrass_Update, 137) /* rac1.moby.grass.update */
++S41_POINT(Moby_Hoverboard_Update, 138) /* rac1.moby.fx_group.update */
++S41_POINT(Moby_NovalisElevator_Update, 139) /* rac1.moby.path_platform.update */
++S41_POINT(Moby_Class27_Update, 140) /* rac1.moby.particle_emitter.update */
++S41_POINT(Moby_Class156_Update, 141) /* rac1.moby.moby156.update */
++S41_POINT(Moby_BoltCrank_Update, 142) /* rac1.moby.bolt_crank.update */
++S41_POINT(Moby_GoldWeaponCase_Update, 143) /* rac1.moby.item_offer.update */
++S41_POINT(Moby_SandMouse_Update, 144) /* rac1.moby.sand_mouse.update */
++S41_POINT(Moby_Birdbot_Update, 145) /* rac1.moby.birdbot.update */
++S41_POINT(Moby_Class567_Update, 146) /* rac1.moby.burning_debris.update */
++S41_POINT(Moby_LargeAmoeboid_Update, 147) /* rac1.moby.amoeboid.update */
++S41_POINT(Moby_Peckbot_Update, 148) /* rac1.moby.peckbot.update */
++S41_POINT(Moby_SandmouseHouse_Update, 149) /* rac1.moby.moby604.update */
++S41_POINT(Moby_Class605_Update, 150) /* rac1.moby.moby605.update */
++S41_POINT(Moby_WaterCurrent_Update, 151) /* rac1.moby.path_carrier.update */
++S41_POINT(Moby_CaveDoor_Update, 152) /* rac1.moby.crank_rotator.update */
++S41_POINT(Moby_FighterJet_Update, 153) /* rac1.moby.tethered_mine.update */
++S41_POINT(Moby_DoorHalf_Update, 154) /* rac1.moby.crank_slider.update */
++S41_POINT(Moby_StationaryShip_Update, 155) /* rac1.moby.rider_carrier.update */
++S41_POINT(Moby_Class845_Update, 156) /* rac1.moby.class_845.update */
++S41_POINT(Moby_Class678_Update, 157) /* rac1.moby.scrolling_layers2.update */
++S41_POINT(Moby_Class679_Update, 158) /* rac1.moby.grind_rail.update */
++S41_POINT(Moby_Class686_Update, 159) /* rac1.moby.flying_burst.update */
++S41_POINT(Moby_BomberJet_Update, 160) /* rac1.moby.gunship.update */
++S41_POINT(Moby_WaterLily_Update, 161) /* rac1.moby.hover_enemy.update */
++S41_POINT(Moby_Rock_Update, 162) /* rac1.moby.debris_moby.update */
++S41_POINT(Moby_Class700_Update, 163) /* rac1.moby.steam_vent.update */
++S41_POINT(Moby_FallingRock_Update, 164) /* rac1.moby.collapsing_platform.update */
++S41_POINT(Moby_PistonPlatform_Update, 165) /* rac1.moby.lift_move.update */
++S41_POINT(Moby_RockFormation_Update, 166) /* rac1.moby.breakable_rock.update */
++S41_POINT(Moby_Fan_Update, 167) /* rac1.moby.oscillating_spinner.update */
++S41_POINT(Moby_BridgePiece1_Update, 168) /* rac1.moby.projectile_breakable.update */
++S41_POINT(Moby_Class722_Update, 169) /* rac1.moby.falling_drop.update */
++S41_POINT(Moby_DestroyableCaveWall_Update, 170) /* rac1.moby.breakable_wall.update */
++S41_POINT(Moby_AgnoggShipFront_Update, 171) /* rac1.moby.agnogg_ship.update */
++S41_POINT(Moby_Class737_Update, 172) /* rac1.moby.cutscene_trigger.update */
++S41_POINT(Moby_BridgeHalf_Update, 173) /* rac1.moby.hinged_bridge.update */
++S41_POINT(Moby_Class751_Update, 174) /* rac1.moby.water_surface_fx.update */
++S41_POINT(Moby_GreenMushroom_Update, 175) /* rac1.moby.breakable_pot.update */
++S41_POINT(Moby_Class761_Update, 176) /* rac1.moby.pulsing_mesh.update */
++S41_POINT(Moby_DoorLeft_Update, 177) /* rac1.moby.sliding_door.update */
++S41_POINT(Moby_ThePlumber_Update, 178) /* rac1.moby.talking_npc.update */
++S41_POINT(Moby_Pipe_Update, 179) /* rac1.moby.moby778.update */
++S41_POINT(Moby_Class779_Update, 180) /* rac1.moby.smoke_emitter.update */
++S41_POINT(Moby_Class787_Update, 181) /* rac1.moby.falling_chunk.update */
++S41_POINT(Moby_SpawnPoint_Update, 182) /* rac1.moby.checkpoint_trigger.update */
++S41_POINT(Moby_Beehive_Update, 183) /* rac1.moby.enemy_spawner.update */
++S41_POINT(Moby_Class832_Update, 184) /* rac1.moby.rc_range_limiter.update */
++S41_POINT(Moby_MushroomUnderside_Update, 185) /* rac1.moby.moby1042.update */
++S41_POINT(Moby_GoldBolt_Update, 186) /* rac1.moby.gold_bolt.update */
++S41_POINT(Moby_Teleporter_Update, 187) /* rac1.moby.teleporter_pad.update */
++S41_POINT(Moby_Class1225_Update, 188) /* rac1.moby.moby1225.update */
++S41_POINT(Moby_Class1341_Update, 189) /* rac1.moby.help_hint_director.update */
++S41_POINT(Moby_Class1504_Update, 190) /* rac1.moby.wandering_light.update */
++S41_POINT(Moby_Class1510_Update, 191) /* rac1.moby.moby1510.update */
++S41_POINT(Moby_Class1546_Update, 192) /* rac1.moby.moby1546.update */
++S41_POINT(Moby_Class1633_Update, 193) /* rac1.moby.class_1633.update */
++S41_POINT(Moby_TallShroom_Update, 194) /* rac1.moby.moby1813.update */
++S41_POINT(Moby_Sandmouse_Update, 195) /* rac1.moby.mouse_critter.update */
++S41_POINT(Moby_Class1848_Update, 196) /* rac1.moby.moby1848.update */
++S41_POINT(Moby_TrackdriveLeft_Update, 197) /* rac1.moby.trackdrive_left.update */
++S41_POINT(Moby_SandShark_Update, 198) /* rac1.moby.sand_shark.update */
++S41_POINT(Moby_Constructorbot_Update, 199) /* rac1.moby.moby612.update */
++S41_POINT(Moby_TresspasserPad_Update, 200) /* rac1.moby.trespasser_puzzle.update */
++S41_POINT(Moby_Elevator_Update, 201) /* rac1.moby.elevator_651.update */
++S41_POINT(Moby_ConveyorBelt_Update, 202) /* rac1.moby.pusher.update */
++S41_POINT(Moby_Bulldozer_Update, 203) /* rac1.moby.moby656.update */
++S41_POINT(Moby_SandSharkNest_Update, 204) /* rac1.moby.sand_shark_nest.update */
++S41_POINT(Moby_GrabCrane_Update, 205) /* rac1.moby.moby675.update */
++S41_POINT(Moby_Platform_Update, 206) /* rac1.moby.rotate_platform.update */
++S41_POINT(Moby_TransportPod_Update, 207) /* rac1.moby.moby713.update */
++S41_POINT(Moby_Crane_Update, 208) /* rac1.moby.moby732.update */
++S41_POINT(Moby_RocketLauncher_Update, 209) /* rac1.moby.rocket_launcher.update */
++S41_POINT(Moby_RocketDoor1_Update, 210) /* rac1.moby.rocket_door1.update */
++S41_POINT(Moby_TresspasserDoor1_Update, 211) /* rac1.moby.moby743.update */
++S41_POINT(Moby_TresspasserDoor2_Update, 212) /* rac1.moby.moby744.update */
++S41_POINT(Moby_SandsharkEgg_Update, 213) /* rac1.moby.moby755.update */
++S41_POINT(Moby_SwingshotVersatarget_Update, 214) /* rac1.moby.hideable_flower.update */
++S41_POINT(Moby_Rocks_Update, 215) /* rac1.moby.moby762.update */
++S41_POINT(Moby_SkidsAgent_Update, 216) /* rac1.moby.skids_agent.update */
++S41_POINT(Moby_SkidMcmarx_Update, 217) /* rac1.moby.skid_mc_marx_aridia.update */
++S41_POINT(Moby_LiftcarPlatform_Update, 218) /* rac1.moby.driver_lift.update */
++S41_POINT(Moby_OceanAridia_Update, 219) /* rac1.moby.moby854.update */
++S41_POINT(Moby_Tresspasser_Update, 220) /* rac1.moby.moby1005.update */
++S41_POINT(Moby_Constructorbot1208_Update, 221) /* rac1.moby.shard_debris.update */
++S41_POINT(Moby_BackgroundShip1_Update, 222) /* rac1.moby.background_ship.update */
++S41_POINT(Moby_BackgroundShip2_Update, 223) /* rac1.moby.ship_path.update */
++S41_POINT(Moby_Class1324_Update, 224) /* rac1.moby.tutorial_hint.update */
++S41_POINT(Moby_Class1479_Update, 225) /* rac1.moby.moby1479.update */
++S41_POINT(Moby_WhiteFlower_Update, 226) /* rac1.moby.break_on_hit_l02.update */
++S41_POINT(Moby_MetropolisTrainLocomotive_Update, 227) /* rac1.moby.metropolis_train.update */
++S41_POINT(Moby_MovingPlatformSmall_Update, 228) /* rac1.moby.moving_platform.update */
++S41_POINT(Moby_MetropolisTrainCarriage_Update, 229) /* rac1.moby.metropolis_train_carriage.update */
++S41_POINT(Moby_RedShip1_Update, 230) /* rac1.moby.train_car.update */
++S41_POINT(Moby_Class235_Update, 231) /* rac1.moby.parent_follow_fade.update */
++S41_POINT(Moby_Spawner_Update, 232) /* rac1.moby.child_spawner.update */
++S41_POINT(Moby_Bomb545_Update, 233) /* rac1.moby.moby545.update */
++S41_POINT(Moby_RobotDog_Update, 234) /* rac1.moby.moby573.update */
++S41_POINT(Moby_Class574_Update, 235) /* rac1.moby.moby574.update */
++S41_POINT(Moby_MineLayer_Update, 236) /* rac1.moby.trooper.update */
++S41_POINT(Moby_Mine627_Update, 237) /* rac1.moby.kerwan_mine.update */
++S41_POINT(Moby_BlargHelicopter_Update, 238) /* rac1.moby.helicopter_gunship.update */
++S41_POINT(Moby_Taxi_Update, 239) /* rac1.moby.rail_taxi.update */
++S41_POINT(Moby_Statue_Update, 240) /* rac1.moby.moby817.update */
++S41_POINT(Moby_RoboShackSign_Update, 241) /* rac1.moby.spinner.update */
++S41_POINT(Moby_Class833_Update, 242) /* rac1.moby.kerwan_homing_rocket.update */
++S41_POINT(Moby_Class848_Update, 243) /* rac1.moby.moby848.update */
++S41_POINT(Moby_Helga_Update, 244) /* rac1.moby.quest_giver.update */
++S41_POINT(Moby_Class898_Update, 245) /* rac1.moby.rail_moby.update */
++S41_POINT(Moby_Class899_Update, 246) /* rac1.moby.rail_spawner.update */
++S41_POINT(Moby_BigAl_Update, 247) /* rac1.moby.guide.update */
++S41_POINT(Moby_RobotQwark_Update, 248) /* rac1.moby.moby914.update */
++S41_POINT(Moby_Fred1_Update, 249) /* rac1.moby.fred_1.update */
++S41_POINT(Moby_QwarkUmbris_Update, 250) /* rac1.moby.qwark_watch.update */
++S41_POINT(Moby_Class994_Update, 251) /* rac1.moby.ambient_stream_l03.update */
++S41_POINT(Moby_Gate_Update, 252) /* rac1.moby.rise_when_collected.update */
++S41_POINT(Moby_Taxi1012_Update, 253) /* rac1.moby.rail_lift.update */
++S41_POINT(Moby_Class1221_Update, 254) /* rac1.moby.falling_moby.update */
++S41_POINT(Moby_Class1342_Update, 255) /* rac1.moby.tutorial_hint_trigger.update */
++S41_POINT(Moby_Class1548_Update, 256) /* rac1.moby.cutscene_beams.update */
++S41_POINT(Moby_Class86_Update, 257) /* rac1.moby.swarm.update */
++S41_POINT(Moby_Class161_Update, 258) /* rac1.moby.class_161.update */
++S41_POINT(Moby_Class184_Update, 259) /* rac1.moby.moby184_shot.update */
++S41_POINT(Moby_BigAxebot_Update, 260) /* rac1.moby.big_axebot.update */
++S41_POINT(Moby_CircularSawEnemy_Update, 261) /* rac1.moby.circular_saw.update */
++S41_POINT(Moby_BlargTrooper_Update, 262) /* rac1.moby.blarg_trooper.update */
++S41_POINT(Moby_EudoraBridge_Update, 263) /* rac1.moby.switch_follower.update */
++S41_POINT(Moby_PlatformBooster_Update, 264) /* rac1.moby.lever_door.update */
++S41_POINT(Moby_SnowPlow_Update, 265) /* rac1.moby.path_vehicle.update */
++S41_POINT(Moby_FloatingPlatform_Update, 266) /* rac1.moby.floating_platform_481.update */
++S41_POINT(Moby_TransportShip_Update, 267) /* rac1.moby.delete_moby.update */
++S41_POINT(Moby_WoodcutBot_Update, 268) /* rac1.moby.wb_moby.update */
++S41_POINT(Moby_Class584_Update, 269) /* rac1.moby.moby584.update */
++S41_POINT(Moby_Class617_Update, 270) /* rac1.moby.path_keyframe_blend.update */
++S41_POINT(Moby_Leaf_Update, 271) /* rac1.moby.drift_spark_moby.update */
++S41_POINT(Moby_UpperDoor_Update, 272) /* rac1.moby.collectable.update */
++S41_POINT(Moby_SuckCannon_Update, 273) /* rac1.moby.warp_portal.update */
++S41_POINT(Moby_Lieutenant_Update, 274) /* rac1.moby.unlock_planet_pad.update */
++S41_POINT(Moby_Class1343_Update, 275) /* rac1.moby.moby1343.update */
++S41_POINT(Moby_Class1516_Update, 276) /* rac1.moby.bouncing_debris.update */
++S41_POINT(Moby_Class1549_Update, 277) /* rac1.moby.sparks_trigger_l04.update */
++S41_POINT(Moby_Sharkigator_Update, 278) /* rac1.moby.sharkigator_35.update */
++S41_POINT(Moby_SceneryShip_Update, 279) /* rac1.moby.scenery_ship.update */
++S41_POINT(Moby_Amoeboid_Update, 280) /* rac1.moby.grazing_critter.update */
++S41_POINT(Moby_Class258_Update, 281) /* rac1.moby.moby258.update */
++S41_POINT(Moby_HydrodisplacerFaucet_Update, 282) /* rac1.moby.moby341.update */
++S41_POINT(Moby_Hoverboard439_Update, 283) /* rac1.moby.hoverboard.update */
++S41_POINT(Moby_Extermibot_Update, 284) /* rac1.moby.extermibot.update */
++S41_POINT(Moby_Extermitank_Update, 285) /* rac1.moby.extermitank.update */
++S41_POINT(Moby_SkidMcmarx717_Update, 286) /* rac1.moby.skid_mc_marx.update */
++S41_POINT(Moby_FloatingPlatform810_Update, 287) /* rac1.moby.floating_platform_810.update */
++S41_POINT(Moby_Box_Update, 288) /* rac1.moby.moby812.update */
++S41_POINT(Moby_Lamp_Update, 289) /* rac1.moby.moby823.update */
++S41_POINT(Moby_FloorButton_Update, 290) /* rac1.moby.floor_button.update */
++S41_POINT(Moby_Water_Update, 291) /* rac1.moby.water_surface.update */
++S41_POINT(Moby_ElectricGate_Update, 292) /* rac1.moby.electric_gate.update */
++S41_POINT(Moby_Class841_Update, 293) /* rac1.moby.fog_zone.update */
++S41_POINT(Moby_Class843_Update, 294) /* rac1.moby.pose_slide_out.update */
++S41_POINT(Moby_DrainCover_Update, 295) /* rac1.moby.drain_cover.update */
++S41_POINT(Moby_PipeMountedGrating_Update, 296) /* rac1.moby.pipe_mounted_grating.update */
++S41_POINT(Moby_Class852_Update, 297) /* rac1.moby.gate_rise.update */
++S41_POINT(Moby_Class855_Update, 298) /* rac1.moby.emitter_l05.update */
++S41_POINT(Moby_ElevatorWithButton_Update, 299) /* rac1.moby.lift_l05.update */
++S41_POINT(Moby_OceanRilgar_Update, 300) /* rac1.moby.pulsing_marker.update */
++S41_POINT(Moby_Class893_Update, 301) /* rac1.moby.class_893.update */
++S41_POINT(Moby_Class895_Update, 302) /* rac1.moby.triggered_rotor.update */
++S41_POINT(Moby_HoverboardGirl_Update, 303) /* rac1.moby.hoverboard_girl.update */
++S41_POINT(Moby_QwarksBouncer_Update, 304) /* rac1.moby.bouncer.update */
++S41_POINT(Moby_ShadySalesman_Update, 305) /* rac1.moby.shady_salesman.update */
++S41_POINT(Moby_BlargGun_Update, 306) /* rac1.moby.blarg_gun.update */
++S41_POINT(Moby_Class982_Update, 307) /* rac1.moby.water_plane_marker.update */
++S41_POINT(Moby_Television_Update, 308) /* rac1.moby.bobbing_moby_l05.update */
++S41_POINT(Moby_Taxi998_Update, 309) /* rac1.moby.pickup_l05.update */
++S41_POINT(Moby_QwarksTrailer_Update, 310) /* rac1.moby.qwarks_trailer.update */
++S41_POINT(Moby_HoverboardRing_Update, 311) /* rac1.moby.moby1139.update */
++S41_POINT(Moby_Class1347_Update, 312) /* rac1.moby.challenge.update */
++S41_POINT(Moby_Lamp1511_Update, 313) /* rac1.moby.mine_moby.update */
++S41_POINT(Moby_Class1550_Update, 314) /* rac1.moby.moby1550.update */
++S41_POINT(Moby_HangarDoor_Update, 315) /* rac1.moby.orbiting_platform.update */
++S41_POINT(Moby_GadgebotSpawnContainer_Update, 316) /* rac1.moby.moby302.update */
++S41_POINT(Moby_GadgebotSpawnPad_Update, 317) /* rac1.moby.moby303.update */
++S41_POINT(Moby_Class367_Update, 318) /* rac1.moby.moby367.update */
++S41_POINT(Moby_Frog_Update, 319) /* rac1.moby.frog.update */
++S41_POINT(Moby_Gadgebot_Update, 320) /* rac1.moby.gadgebot.update */
++S41_POINT(Moby_ToxicGasVent_Update, 321) /* rac1.moby.swinging_hazard.update */
++S41_POINT(Moby_Class1021_Update, 322) /* rac1.moby.door_ring.update */
++S41_POINT(Moby_Class1028_Update, 323) /* rac1.moby.drawbridge.update */
++S41_POINT(Moby_Class1035_Update, 324) /* rac1.moby.class_1035.update */
++S41_POINT(Moby_EnergySphereHolder_Update, 325) /* rac1.moby.collectible_spawner.update */
++S41_POINT(Moby_Class1039_Update, 326) /* rac1.moby.trigger_lists.update */
++S41_POINT(Moby_EnergySphere_Update, 327) /* rac1.moby.moby1040.update */
++S41_POINT(Moby_AlienSnapper_Update, 328) /* rac1.moby.moby1048.update */
++S41_POINT(Moby_AlienQueen_Update, 329) /* rac1.moby.alien_queen.update */
++S41_POINT(Moby_Class1054_Update, 330) /* rac1.moby.moby1054.update */
++S41_POINT(Moby_Class1061_Update, 331) /* rac1.moby.callable_lift.update */
++S41_POINT(Moby_Class1062_Update, 332) /* rac1.moby.class_1062.update */
++S41_POINT(Moby_Class1066_Update, 333) /* rac1.moby.launch_trigger.update */
++S41_POINT(Moby_BlargSpaceCommando_Update, 334) /* rac1.moby.moby1068.update */
++S41_POINT(Moby_Class1083_Update, 335) /* rac1.moby.camera_takeover_trigger.update */
++S41_POINT(Moby_Class1085_Update, 336) /* rac1.moby.spinning_debris.update */
++S41_POINT(Moby_Class1091_Update, 337) /* rac1.moby.bobbing_moby.update */
++S41_POINT(Moby_Fred_Update, 338) /* rac1.moby.moby1105.update */
++S41_POINT(Moby_Class1108_Update, 339) /* rac1.moby.moby1108.update */
++S41_POINT(Moby_Shuttle_Update, 340) /* rac1.moby.shuttle.update */
++S41_POINT(Moby_RedButton_Update, 341) /* rac1.moby.red_button.update */
++S41_POINT(Moby_Class1123_Update, 342) /* rac1.moby.moby1123.update */
++S41_POINT(Moby_BotDoorLock_Update, 343) /* rac1.moby.moby1302.update */
++S41_POINT(Moby_Class1348_Update, 344) /* rac1.moby.class_1348.update */
++S41_POINT(Moby_Class1512_Update, 345) /* rac1.moby.spark_emitter.update */
++S41_POINT(Moby_Class1551_Update, 346) /* rac1.moby.sparks_trigger_l06.update */
++S41_POINT(Moby_Mushroom_Update, 347) /* rac1.moby.spawn_child_and_delete.update */
++S41_POINT(Moby_Class1660_Update, 348) /* rac1.moby.break_on_hit_blarg.update */
++S41_POINT(Moby_Class1898_Update, 349) /* rac1.moby.moby1898.update */
++S41_POINT(Moby_TaxiPlatform_Update, 350) /* rac1.moby.taxi_platform_38.update */
++S41_POINT(Moby_TaxiPlatform1474_Update, 351) /* rac1.moby.taxi_platform_1474.update */
++S41_POINT(Moby_Class436_Update, 352) /* rac1.moby.moby436.update */
++S41_POINT(Moby_Class317_Update, 353) /* rac1.moby.ambient_stream_l07.update */
++S41_POINT(Moby_PurpleShip_Update, 354) /* rac1.moby.purple_ship_529.update */
++S41_POINT(Moby_BoltcratePossiblyForMetalDetector_Update, 355) /* rac1.moby.path_train.update */
++S41_POINT(Moby_Class880_Update, 356) /* rac1.moby.bolt_projectile.update */
++S41_POINT(Moby_Bomb882_Update, 357) /* rac1.moby.gravity_debris.update */
++S41_POINT(Moby_TimedActivationPads_Update, 358) /* rac1.moby.timed_pad.update */
++S41_POINT(Moby_Water902_Update, 359) /* rac1.moby.water_plate.update */
++S41_POINT(Moby_Class1013_Update, 360) /* rac1.moby.target_driven_slider.update */
++S41_POINT(Moby_OceanUmbris_Update, 361) /* rac1.moby.audio_stream_trigger.update */
++S41_POINT(Moby_Bombomatic_Update, 362) /* rac1.moby.lobber_enemy.update */
++S41_POINT(Moby_Class1046_Update, 363) /* rac1.moby.shockwave.update */
++S41_POINT(Moby_Class1049_Update, 364) /* rac1.moby.lobbed_bomb.update */
++S41_POINT(Moby_Sharkigator1059_Update, 365) /* rac1.moby.sharkigator_1059.update */
++S41_POINT(Moby_Door_Update, 366) /* rac1.moby.door.update */
++S41_POINT(Moby_Class1069_Update, 367) /* rac1.moby.moby1069.update */
++S41_POINT(Moby_Class1080_Update, 368) /* rac1.moby.falling_leaf.update */
++S41_POINT(Moby_Snagglebeast_Update, 369) /* rac1.moby.snagglebeast.update */
++S41_POINT(Moby_Mine1112_Update, 370) /* rac1.moby.swooper.update */
++S41_POINT(Moby_Class1113_Update, 371) /* rac1.moby.breakable_prop.update */
++S41_POINT(Moby_MachinegunTurret_Update, 372) /* rac1.moby.machinegun_turret_1126.update */
++S41_POINT(Moby_Class1128_Update, 373) /* rac1.moby.moving_moby_l07.update */
++S41_POINT(Moby_Bridge_Update, 374) /* rac1.moby.bridge.update */
++S41_POINT(Moby_Class1133_Update, 375) /* rac1.moby.moby1133.update */
++S41_POINT(Moby_Class1142_Update, 376) /* rac1.moby.moby1142.update */
++S41_POINT(Moby_Class1552_Update, 377) /* rac1.moby.spark_burst_spawner.update */
++S41_POINT(Moby_Class1789_Update, 378) /* rac1.moby.moby1789.update */
++S41_POINT(Moby_Class152_Update, 379) /* rac1.moby.moby152.update */
++S41_POINT(Moby_Bomb248_Update, 380) /* rac1.moby.bomb_248.update */
++S41_POINT(Moby_Scoutbot_Update, 381) /* rac1.moby.scoutbot.update */
++S41_POINT(Moby_BomberTank_Update, 382) /* rac1.moby.bomber_tank.update */
++S41_POINT(Moby_Class327_Update, 383) /* rac1.moby.moby327.update */
++S41_POINT(Moby_BlargBombthrower_Update, 384) /* rac1.moby.blarg_bomb_thrower.update */
++S41_POINT(Moby_Shuttle424_Update, 385) /* rac1.moby.route_platform.update */
++S41_POINT(Moby_Bomb425_Update, 386) /* rac1.moby.moby425.update */
++S41_POINT(Moby_Rocket435_Update, 387) /* rac1.moby.guided_rocket.update */
++S41_POINT(Moby_Class438_Update, 388) /* rac1.moby.moby438.update */
++S41_POINT(Moby_Class440_Update, 389) /* rac1.moby.cannon.update */
++S41_POINT(Moby_Class441_Update, 390) /* rac1.moby.falling_debris.update */
++S41_POINT(Moby_Class444_Update, 391) /* rac1.moby.moby444.update */
++S41_POINT(Moby_BoltThief_Update, 392) /* rac1.moby.batalia_bolt_thief.update */
++S41_POINT(Moby_Rocket458_Update, 393) /* rac1.moby.moby458.update */
++S41_POINT(Moby_Shrub_Update, 394) /* rac1.moby.moby462.update */
++S41_POINT(Moby_Class463_Update, 395) /* rac1.moby.swarm_leader.update */
++S41_POINT(Moby_Class467_Update, 396) /* rac1.moby.group_clear.update */
++S41_POINT(Moby_Class468_Update, 397) /* rac1.moby.gate_swing.update */
++S41_POINT(Moby_Class600_Update, 398) /* rac1.moby.moby600.update */
++S41_POINT(Moby_Class621_Update, 399) /* rac1.moby.moby621.update */
++S41_POINT(Moby_Class648_Update, 400) /* rac1.moby.moby648.update */
++S41_POINT(Moby_Class671_Update, 401) /* rac1.moby.flicker_light.update */
++S41_POINT(Moby_BlargParatrooper_Update, 402) /* rac1.moby.paratrooper.update */
++S41_POINT(Moby_Commando_Update, 403) /* rac1.moby.commando.update */
++S41_POINT(Moby_BataliaDeserter_Update, 404) /* rac1.moby.deserter.update */
++S41_POINT(Moby_ThePlumberBatalia_Update, 405) /* rac1.moby.moby1283.update */
++S41_POINT(Moby_Class1292_Update, 406) /* rac1.moby.fire_bolt.update */
++S41_POINT(Moby_Class1349_Update, 407) /* rac1.moby.moby1349.update */
++S41_POINT(Moby_Class1400_Update, 408) /* rac1.moby.moby1400.update */
++S41_POINT(Moby_Class1553_Update, 409) /* rac1.moby.moby1553.update */
++S41_POINT(Moby_Class1629_Update, 410) /* rac1.moby.moby1629.update */
++S41_POINT(Moby_Class1641_Update, 411) /* rac1.moby.moby1641.update */
++S41_POINT(Moby_Class1649_Update, 412) /* rac1.moby.moby1649.update */
++S41_POINT(Moby_AirshipPart_Update, 413) /* rac1.moby.airship_part.update */
++S41_POINT(Moby_Seeker_Update, 414) /* rac1.moby.moby52.update */
++S41_POINT(Moby_Class193_Update, 415) /* rac1.moby.ground_enemy.update */
++S41_POINT(Moby_Asteroid_Update, 416) /* rac1.moby.asteroid_belt.update */
++S41_POINT(Moby_Display_Update, 417) /* rac1.moby.breakable_stack.update */
++S41_POINT(Moby_Class279_Update, 418) /* rac1.moby.moby279.update */
++S41_POINT(Moby_Class313_Update, 419) /* rac1.moby.tumbling_debris.update */
++S41_POINT(Moby_Class320_Update, 420) /* rac1.moby.heavy_tumbling_debris.update */
++S41_POINT(Moby_Class417_Update, 421) /* rac1.moby.moby417.update */
++S41_POINT(Moby_Platform664_Update, 422) /* rac1.moby.moby664.update */
++S41_POINT(Moby_Class1000_Update, 423) /* rac1.moby.moby1000.update */
++S41_POINT(Moby_Elevator1150_Update, 424) /* rac1.moby.path_platform_l09.update */
++S41_POINT(Moby_RefuelingStation_Update, 425) /* rac1.moby.pressure_plate.update */
++S41_POINT(Moby_AirshipPart1181_Update, 426) /* rac1.moby.airship_chain_link.update */
++S41_POINT(Moby_Turret_Update, 427) /* rac1.moby.mountable_turret.update */
++S41_POINT(Moby_Class1206_Update, 428) /* rac1.moby.moby1206.update */
++S41_POINT(Moby_Class1258_Update, 429) /* rac1.moby.enemy_shot.update */
++S41_POINT(Moby_Barrier_Update, 430) /* rac1.moby.barrier.update */
++S41_POINT(Moby_Class1293_Update, 431) /* rac1.moby.linked_riser.update */
++S41_POINT(Moby_Shuttle1766_Update, 432) /* rac1.moby.moby1766.update */
++S41_POINT(Moby_Spawner1885_Update, 433) /* rac1.moby.moby1885.update */
++S41_POINT(Moby_SpawnerEgg_Update, 434) /* rac1.moby.moby1886.update */
++S41_POINT(Moby_Platform1033_Update, 435) /* rac1.moby.moby1033.update */
++S41_POINT(Moby_Platform1117_Update, 436) /* rac1.moby.bobbing_platform.update */
++S41_POINT(Moby_Magnetboots_Update, 437) /* rac1.moby.spinning_pickup.update */
++S41_POINT(Moby_Class22_Update, 438) /* rac1.moby.moby22.update */
++S41_POINT(Moby_GadgebotTelepotPad_Update, 439) /* rac1.moby.near_hero_sparkle.update */
++S41_POINT(Moby_Class702_Update, 440) /* rac1.moby.moby702.update */
++S41_POINT(Moby_Class794_Update, 441) /* rac1.moby.moby794.update */
++S41_POINT(Moby_Rocket819_Update, 442) /* rac1.moby.moby819.update */
++S41_POINT(Moby_Class859_Update, 443) /* rac1.moby.moby859.update */
++S41_POINT(Moby_Bomb938_Update, 444) /* rac1.moby.moby938.update */
++S41_POINT(Moby_BombthrowerGrass939_Update, 445) /* rac1.moby.timed_shooter.update */
++S41_POINT(Moby_Class947_Update, 446) /* rac1.moby.electric_spark.update */
++S41_POINT(Moby_LabDoor_Update, 447) /* rac1.moby.height_glide.update */
++S41_POINT(Moby_Button_Update, 448) /* rac1.moby.moby1031.update */
++S41_POINT(Moby_Class1047_Update, 449) /* rac1.moby.moby1047.update */
++S41_POINT(Moby_Class1067_Update, 450) /* rac1.moby.sound_prop.update */
++S41_POINT(Moby_Class1090_Update, 451) /* rac1.moby.moby1090.update */
++S41_POINT(Moby_BlockCave_Update, 452) /* rac1.moby.collectible_trigger.update */
++S41_POINT(Moby_Screamer_Update, 453) /* rac1.moby.moby1196.update */
++S41_POINT(Moby_Class1199_Update, 454) /* rac1.moby.moby1199.update */
++S41_POINT(Moby_ToxicCrab_Update, 455) /* rac1.moby.toxic_crab.update */
++S41_POINT(Moby_BlargShip_Update, 456) /* rac1.moby.blarg_ship.update */
++S41_POINT(Moby_Class1240_Update, 457) /* rac1.moby.exhaust_vent.update */
++S41_POINT(Moby_NanotechUpgradeVendor_Update, 458) /* rac1.moby.nanotech_vendor.update */
++S41_POINT(Moby_Class1344_Update, 459) /* rac1.moby.moby1344.update */
++S41_POINT(Moby_Gun_Update, 460) /* rac1.moby.linked_turret.update */
++S41_POINT(Moby_Class1378_Update, 461) /* rac1.moby.moby1378.update */
++S41_POINT(Moby_Gate1_Update, 462) /* rac1.moby.swing_door.update */
++S41_POINT(Moby_Gate2_Update, 463) /* rac1.moby.moby1424.update */
++S41_POINT(Moby_Class1544_Update, 464) /* rac1.moby.effect_emitter.update */
++S41_POINT(Moby_Class1555_Update, 465) /* rac1.moby.moby1555.update */
++S41_POINT(Moby_Class1855_Update, 466) /* rac1.moby.moby1855.update */
++S41_POINT(Moby_Class1856_Update, 467) /* rac1.moby.moby1856.update */
++S41_POINT(Moby_Class23_Update, 468) /* rac1.moby.pickup.update */
++S41_POINT(Moby_Class37_Update, 469) /* rac1.moby.moby37.update */
++S41_POINT(Moby_Class65_Update, 470) /* rac1.moby.moby65.update */
++S41_POINT(Moby_Bob_Update, 471) /* rac1.moby.moby90.update */
++S41_POINT(Moby_ResortOwner_Update, 472) /* rac1.moby.moby114.update */
++S41_POINT(Moby_FredPokitaru_Update, 473) /* rac1.moby.pokitaru_vendor.update */
++S41_POINT(Moby_Teleporter318_Update, 474) /* rac1.moby.moby318.update */
++S41_POINT(Moby_Class361_Update, 475) /* rac1.moby.moby361.update */
++S41_POINT(Moby_Class1009_Update, 476) /* rac1.moby.class_1009.update */
++S41_POINT(Moby_Class1017_Update, 477) /* rac1.moby.fireball.update */
++S41_POINT(Moby_Rocket1034_Update, 478) /* rac1.moby.moby1034.update */
++S41_POINT(Moby_PokitaruBoat_Update, 479) /* rac1.moby.pokitaru_boat.update */
++S41_POINT(Moby_OceanPokitaru_Update, 480) /* rac1.moby.ocean.update */
++S41_POINT(Moby_Class1156_Update, 481) /* rac1.moby.cutscene_controller.update */
++S41_POINT(Moby_Class1157_Update, 482) /* rac1.moby.moby1157.update */
++S41_POINT(Moby_Class1158_Update, 483) /* rac1.moby.moby1158.update */
++S41_POINT(Moby_Class1159_Update, 484) /* rac1.moby.moby1159.update */
++S41_POINT(Moby_SeesawPlatform_Update, 485) /* rac1.moby.moby1178.update */
++S41_POINT(Moby_ThrusterPackLock_Update, 486) /* rac1.moby.moby1179.update */
++S41_POINT(Moby_Class1180_Update, 487) /* rac1.moby.moby1180.update */
++S41_POINT(Moby_Ammocrate_Update, 488) /* rac1.moby.ship_collider.update */
++S41_POINT(Moby_Class1219_Update, 489) /* rac1.moby.moby1219.update */
++S41_POINT(Moby_Psytcopus_Update, 490) /* rac1.moby.psytcopus.update */
++S41_POINT(Moby_JetFighter_Update, 491) /* rac1.moby.jet_fighter.update */
++S41_POINT(Moby_Puffoid_Update, 492) /* rac1.moby.moby1246.update */
++S41_POINT(Moby_Class1248_Update, 493) /* rac1.moby.gate.update */
++S41_POINT(Moby_OilTankerFront_Update, 494) /* rac1.moby.moby1264.update */
++S41_POINT(Moby_Class1265_Update, 495) /* rac1.moby.bubbling_vent.update */
++S41_POINT(Moby_EnergySphere1297_Update, 496) /* rac1.moby.moby1297.update */
++S41_POINT(Moby_BlargShip1319_Update, 497) /* rac1.moby.flying_craft.update */
++S41_POINT(Moby_Class1350_Update, 498) /* rac1.moby.moby1350.update */
++S41_POINT(Moby_Class1524_Update, 499) /* rac1.moby.bubble.update */
++S41_POINT(Moby_Class1903_Update, 500) /* rac1.moby.pokitaru_surface_near.update */
++S41_POINT(Moby_Class1919_Update, 501) /* rac1.moby.pokitaru_surface_far.update */
++S41_POINT(Moby_Class19_Update, 502) /* rac1.moby.moby19.update */
++S41_POINT(Moby_Class238_Update, 503) /* rac1.moby.hoven_troll.update */
++S41_POINT(Moby_Platform240_Update, 504) /* rac1.moby.hoven_platform.update */
++S41_POINT(Moby_Miner_Update, 505) /* rac1.moby.miner.update */
++S41_POINT(Moby_Class293_Update, 506) /* rac1.moby.moby293.update */
++S41_POINT(Moby_BlargTrooper294_Update, 507) /* rac1.moby.moby294.update */
++S41_POINT(Moby_BlargHelicopter326_Update, 508) /* rac1.moby.moby326.update */
++S41_POINT(Moby_Edwina_Update, 509) /* rac1.moby.edwina.update */
++S41_POINT(Moby_Helicopter_Update, 510) /* rac1.moby.moby336.update */
++S41_POINT(Moby_CraneArm_Update, 511) /* rac1.moby.moby339.update */
++S41_POINT(Moby_WaterReservoir_Update, 512) /* rac1.moby.water_reservoir.update */
++S41_POINT(Moby_Rocket409_Update, 513) /* rac1.moby.hoven_shot.update */
++S41_POINT(Moby_Class422_Update, 514) /* rac1.moby.hoven_challenge.update */
++S41_POINT(Moby_Class1259_Update, 515) /* rac1.moby.moby1259.update */
++S41_POINT(Moby_HovenTurret_Update, 516) /* rac1.moby.moby1267.update */
++S41_POINT(Moby_Mine1269_Update, 517) /* rac1.moby.hoven_homing_mine.update */
++S41_POINT(Moby_PlanetbusterMaximusPart_Update, 518) /* rac1.moby.planetbuster_part.update */
++S41_POINT(Moby_HomingMineSpawner_Update, 519) /* rac1.moby.door_switch.update */
++S41_POINT(Moby_Class1345_Update, 520) /* rac1.moby.moby1345.update */
++S41_POINT(Moby_BlargCommander_Update, 521) /* rac1.moby.blarg_commander.update */
++S41_POINT(Moby_Class1404_Update, 522) /* rac1.moby.cutscene_volume_trigger.update */
++S41_POINT(Moby_Class1557_Update, 523) /* rac1.moby.class_1557.update */
++S41_POINT(Moby_Class1901_Update, 524) /* rac1.moby.moby1901.update */
++S41_POINT(Moby_Class6_Update, 525) /* rac1.moby.clip_volume_trigger.update */
++S41_POINT(Moby_Elevator21_Update, 526) /* rac1.moby.elevator_21.update */
++S41_POINT(Moby_BlargTurret_Update, 527) /* rac1.moby.blarg_turret.update */
++S41_POINT(Moby_BlargGunner_Update, 528) /* rac1.moby.gem_lock_turret.update */
++S41_POINT(Moby_Robosquawker_Update, 529) /* rac1.moby.robosquawker.update */
++S41_POINT(Moby_FighterJet69_Update, 530) /* rac1.moby.fighter_jet_69.update */
++S41_POINT(Moby_Rocket82_Update, 531) /* rac1.moby.homing_rocket82.update */
++S41_POINT(Moby_Mine83_Update, 532) /* rac1.moby.moby83.update */
++S41_POINT(Moby_BlargSpaceFighter_Update, 533) /* rac1.moby.blarg_space_fighter.update */
++S41_POINT(Moby_BlargSpaceFighter111_Update, 534) /* rac1.moby.blarg_fighter111.update */
++S41_POINT(Moby_Class127_Update, 535) /* rac1.moby.rotating_door.update */
++S41_POINT(Moby_ForcefieldTower_Update, 536) /* rac1.moby.forcefield_tower.update */
++S41_POINT(Moby_Asteroid212_Update, 537) /* rac1.moby.drifting_blob.update */
++S41_POINT(Moby_Ammocrate224_Update, 538) /* rac1.moby.ship_pickup.update */
++S41_POINT(Moby_Class231_Update, 539) /* rac1.moby.switch.update */
++S41_POINT(Moby_Rocket295_Update, 540) /* rac1.moby.rocket295.update */
++S41_POINT(Moby_Class352_Update, 541) /* rac1.moby.fade_in_hold_out.update */
++S41_POINT(Moby_QwarksStarfighterPart_Update, 542) /* rac1.moby.qwark_starfighter_part.update */
++S41_POINT(Moby_QwarksStarfighterPart389_Update, 543) /* rac1.moby.starfighter_part.update */
++S41_POINT(Moby_Forcefield_Update, 544) /* rac1.moby.gem_lock_pickup.update */
++S41_POINT(Moby_PurpleShip533_Update, 545) /* rac1.moby.purple_ship_533.update */
++S41_POINT(Moby_Class558_Update, 546) /* rac1.moby.help_volume.update */
++S41_POINT(Moby_Class667_Update, 547) /* rac1.moby.moby_state_relay.update */
++S41_POINT(Moby_Class674_Update, 548) /* rac1.moby.controlled_gate.update */
++S41_POINT(Moby_Class1238_Update, 549) /* rac1.moby.projectile_l13.update */
++S41_POINT(Moby_PoisonVessel_Update, 550) /* rac1.moby.moby1261.update */
++S41_POINT(Moby_BlargSpaceCommando1262_Update, 551) /* rac1.moby.blarg_space_commando.update */
++S41_POINT(Moby_Class1263_Update, 552) /* rac1.moby.bobbing_lights.update */
++S41_POINT(Moby_Class1270_Update, 553) /* rac1.moby.lift1270.update */
++S41_POINT(Moby_Class1271_Update, 554) /* rac1.moby.class_1271.update */
++S41_POINT(Moby_Class1353_Update, 555) /* rac1.moby.moby1353.update */
++S41_POINT(Moby_Class1403_Update, 556) /* rac1.moby.class_1403.update */
++S41_POINT(Moby_Class1558_Update, 557) /* rac1.moby.sparks_trigger_l13.update */
++S41_POINT(Moby_Class1577_Update, 558) /* rac1.moby.watch_mobys.update */
++S41_POINT(Moby_Class1632_Update, 559) /* rac1.moby.moby1632.update */
++S41_POINT(Moby_Class1634_Update, 560) /* rac1.moby.moby1634.update */
++S41_POINT(Moby_BlargShip1805_Update, 561) /* rac1.moby.moby1805.update */
++S41_POINT(Moby_Platform903_Update, 562) /* rac1.moby.keyframe_platform.update */
++S41_POINT(Moby_BlargHeavyInterceptor_Update, 563) /* rac1.moby.moby8.update */
++S41_POINT(Moby_Plasmabot_Update, 564) /* rac1.moby.plasmabot.update */
++S41_POINT(Moby_MachinegunTurret30_Update, 565) /* rac1.moby.machinegun_turret_30.update */
++S41_POINT(Moby_Minibomber_Update, 566) /* rac1.moby.minibomber.update */
++S41_POINT(Moby_Class81_Update, 567) /* rac1.moby.moby81.update */
++S41_POINT(Moby_Plasmabot211_Update, 568) /* rac1.moby.moby211.update */
++S41_POINT(Moby_PlasmabotHatch_Update, 569) /* rac1.moby.moby250.update */
++S41_POINT(Moby_Platform309_Update, 570) /* rac1.moby.moby309.update */
++S41_POINT(Moby_Class325_Update, 571) /* rac1.moby.debris_particle.update */
++S41_POINT(Moby_Class386_Update, 572) /* rac1.moby.gem_lock_sentry.update */
++S41_POINT(Moby_Class403_Update, 573) /* rac1.moby.race_debris.update */
++S41_POINT(Moby_Shuttle557_Update, 574) /* rac1.moby.path_lift.update */
++S41_POINT(Moby_Class610_Update, 575) /* rac1.moby.moby610.update */
++S41_POINT(Moby_Mine643_Update, 576) /* rac1.moby.mine_l14.update */
++S41_POINT(Moby_Class681_Update, 577) /* rac1.moby.sweeping_bolt.update */
++S41_POINT(Moby_Class684_Update, 578) /* rac1.moby.class_684.update */
++S41_POINT(Moby_Elevator685_Update, 579) /* rac1.moby.moby685.update */
++S41_POINT(Moby_Taxi712_Update, 580) /* rac1.moby.taxi.update */
++S41_POINT(Moby_QwarkOltanis_Update, 581) /* rac1.moby.moby851.update */
++S41_POINT(Moby_Jet_Update, 582) /* rac1.moby.moby908.update */
++S41_POINT(Moby_Jet921_Update, 583) /* rac1.moby.oltanis_jet.update */
++S41_POINT(Moby_Rocket922_Update, 584) /* rac1.moby.flyer.update */
++S41_POINT(Moby_BoltThief923_Update, 585) /* rac1.moby.bolt_thief.update */
++S41_POINT(Moby_Sam_Update, 586) /* rac1.moby.moby924.update */
++S41_POINT(Moby_Mine933_Update, 587) /* rac1.moby.floating_mine.update */
++S41_POINT(Moby_Class1193_Update, 588) /* rac1.moby.bouncing_spark.update */
++S41_POINT(Moby_Class1224_Update, 589) /* rac1.moby.moby1224.update */
++S41_POINT(Moby_Class1331_Update, 590) /* rac1.moby.moby1331.update */
++S41_POINT(Moby_Class1352_Update, 591) /* rac1.moby.triggered_unlock.update */
++S41_POINT(Moby_Morphoray1354_Update, 592) /* rac1.moby.collectible_pickup.update */
++S41_POINT(Moby_Class1395_Update, 593) /* rac1.moby.moby1395.update */
++S41_POINT(Moby_Class1397_Update, 594) /* rac1.moby.moby1397.update */
++S41_POINT(Moby_Button1416_Update, 595) /* rac1.moby.step_on_switch.update */
++S41_POINT(Moby_BlargHeavyInterceptor1417_Update, 596) /* rac1.moby.blarg_interceptor.update */
++S41_POINT(Moby_Class1418_Update, 597) /* rac1.moby.queue_effect_draw.update */
++S41_POINT(Moby_Class1559_Update, 598) /* rac1.moby.skill_point.update */
++S41_POINT(Moby_Sentrybot_Update, 599) /* rac1.moby.sentrybot.update */
++S41_POINT(Moby_Rocket49_Update, 600) /* rac1.moby.projectile.update */
++S41_POINT(Moby_Class67_Update, 601) /* rac1.moby.moby67.update */
++S41_POINT(Moby_Class256_Update, 602) /* rac1.moby.class_256.update */
++S41_POINT(Moby_Class1427_Update, 603) /* rac1.moby.scale_fade_and_delete.update */
++S41_POINT(Moby_Class1523_Update, 604) /* rac1.moby.moby1523.update */
++S41_POINT(Moby_Mine77_Update, 605) /* rac1.moby.moby77.update */
++S41_POINT(Moby_Class78_Update, 606) /* rac1.moby.moby78.update */
++S41_POINT(Moby_Gate92_Update, 607) /* rac1.moby.sliding_gate.update */
++S41_POINT(Moby_Gate93_Update, 608) /* rac1.moby.clip_volume_door.update */
++S41_POINT(Moby_Spiderbot_Update, 609) /* rac1.moby.spiderbot.update */
++S41_POINT(Moby_Class148_Update, 610) /* rac1.moby.class_148.update */
++S41_POINT(Moby_Class154_Update, 611) /* rac1.moby.hit_reaction_effect_alt.update */
++S41_POINT(Moby_Door196_Update, 612) /* rac1.moby.moving_moby.update */
++S41_POINT(Moby_ConstructionArm_Update, 613) /* rac1.moby.construction_arm.update */
++S41_POINT(Moby_Helicopter233_Update, 614) /* rac1.moby.helicopter.update */
++S41_POINT(Moby_SentrybotAlarm_Update, 615) /* rac1.moby.sentrybot_alarm.update */
++S41_POINT(Moby_UltramechUnlimited_Update, 616) /* rac1.moby.ultramech.update */
++S41_POINT(Moby_Class655_Update, 617) /* rac1.moby.class_655.update */
++S41_POINT(Moby_Class934_Update, 618) /* rac1.moby.moby934.update */
++S41_POINT(Moby_Class937_Update, 619) /* rac1.moby.class_937.update */
++S41_POINT(Moby_UnderwaterRing_Update, 620) /* rac1.moby.underwater_ring.update */
++S41_POINT(Moby_ConveyorBelt1250_Update, 621) /* rac1.moby.side_drift.update */
++S41_POINT(Moby_PoisonVessel1257_Update, 622) /* rac1.moby.poison_vessel.update */
++S41_POINT(Moby_BoltGrabber_Update, 623) /* rac1.moby.moby1388.update */
++S41_POINT(Moby_Class1394_Update, 624) /* rac1.moby.moby1257_spawner.update */
++S41_POINT(Moby_Class1405_Update, 625) /* rac1.moby.ripple_strips_moby.update */
++S41_POINT(Moby_Class1419_Update, 626) /* rac1.moby.moby1419.update */
++S41_POINT(Moby_Class1425_Update, 627) /* rac1.moby.class_1425.update */
++S41_POINT(Moby_Codebot_Update, 628) /* rac1.moby.moby1428.update */
++S41_POINT(Moby_CodebotSlot_Update, 629) /* rac1.moby.codebot_slot.update */
++S41_POINT(Moby_UltramechScientist_Update, 630) /* rac1.moby.ultramech_scientist.update */
++S41_POINT(Moby_GiantClankPad_Update, 631) /* rac1.moby.giant_clank_pad.update */
++S41_POINT(Moby_Class1469_Update, 632) /* rac1.moby.moby1469.update */
++S41_POINT(Moby_Class1560_Update, 633) /* rac1.moby.boss_slot_effect.update */
++S41_POINT(Moby_Rocket50_Update, 634) /* rac1.moby.homing_projectile.update */
++S41_POINT(Moby_Rocket1475_Update, 635) /* rac1.moby.homing_spark_1475.update */
++S41_POINT(Moby_Class257_Update, 636) /* rac1.moby.moby257.update */
++S41_POINT(Moby_Bomb281_Update, 637) /* rac1.moby.thrown_bomb.update */
++S41_POINT(Moby_Rocket470_Update, 638) /* rac1.moby.moby470.update */
++S41_POINT(Moby_ConveyorBelt471_Update, 639) /* rac1.moby.moby471.update */
++S41_POINT(Moby_TestDummy_Update, 640) /* rac1.moby.test_dummy.update */
++S41_POINT(Moby_WallButton_Update, 641) /* rac1.moby.moby546.update */
++S41_POINT(Moby_Class552_Update, 642) /* rac1.moby.moby552.update */
++S41_POINT(Moby_TestDummyOnHoverboard_Update, 643) /* rac1.moby.hoverboard_racer.update */
++S41_POINT(Moby_BlargEliteCommando_Update, 644) /* rac1.moby.floating_enemy.update */
++S41_POINT(Moby_Door647_Update, 645) /* rac1.moby.moby647.update */
++S41_POINT(Moby_TestDummyDoor_Update, 646) /* rac1.moby.moby650.update */
++S41_POINT(Moby_Class654_Update, 647) /* rac1.moby.moby654.update */
++S41_POINT(Moby_Class800_Update, 648) /* rac1.moby.moby800.update */
++S41_POINT(Moby_ArmedTransport_Update, 649) /* rac1.moby.armed_transport.update */
++S41_POINT(Moby_HelpDeskLady_Update, 650) /* rac1.moby.watcher.update */
++S41_POINT(Moby_Class1387_Update, 651) /* rac1.moby.moby1387.update */
++S41_POINT(Moby_BoltThief1401_Update, 652) /* rac1.moby.crate_platform.update */
++S41_POINT(Moby_Taxi1410_Update, 653) /* rac1.moby.path_pickup.update */
++S41_POINT(Moby_GrindrailGate_Update, 654) /* rac1.moby.moby1439.update */
++S41_POINT(Moby_GrindrailGate1441_Update, 655) /* rac1.moby.moby1441.update */
++S41_POINT(Moby_GrindrailButton_Update, 656) /* rac1.moby.moby1442.update */
++S41_POINT(Moby_GrindrailBarrier_Update, 657) /* rac1.moby.ring_effect.update */
++S41_POINT(Moby_Chomper_Update, 658) /* rac1.moby.wandering_helper.update */
++S41_POINT(Moby_GadgetronCeo_Update, 659) /* rac1.moby.challenge_npc.update */
++S41_POINT(Moby_Class1561_Update, 660) /* rac1.moby.banner_trigger.update */
++S41_POINT(Moby_Class1667_Update, 661) /* rac1.moby.path_walker.update */
++S41_POINT(Moby_Class1812_Update, 662) /* rac1.moby.spark_ring_emitter.update */
++S41_POINT(Moby_Elevator1826_Update, 663) /* rac1.moby.elevator_platform.update */
++S41_POINT(Moby_GadgetronSign_Update, 664) /* rac1.moby.spinning_object.update */
++S41_POINT(Moby_Class1923_Update, 665) /* rac1.moby.target_activator.update */
++S41_POINT(Moby_Class1943_Update, 666) /* rac1.moby.env_map_a.update */
++S41_POINT(Moby_Class1947_Update, 667) /* rac1.moby.class_1947.update */
++S41_POINT(Moby_Class1948_Update, 668) /* rac1.moby.env_map_b.update */
++S41_POINT(Moby_Class1907_Update, 669) /* rac1.moby.class_1907.update */
++S41_POINT(Moby_Class1953_Update, 670) /* rac1.moby.env_map_c.update */
++S41_POINT(Moby_Class99_Update, 671) /* rac1.moby.moby99.update */
++S41_POINT(Moby_DreksFleetTurret_Update, 672) /* rac1.moby.fleet_turret.update */
++S41_POINT(Moby_Class669_Update, 673) /* rac1.moby.moby669.update */
++S41_POINT(Moby_Class835_Update, 674) /* rac1.moby.moby835.update */
++S41_POINT(Moby_Door1359_Update, 675) /* rac1.moby.stops_platform.update */
++S41_POINT(Moby_Class1368_Update, 676) /* rac1.moby.moby1368.update */
++S41_POINT(Moby_FighterJet1379_Update, 677) /* rac1.moby.fighter_jet_1379.update */
++S41_POINT(Moby_MagnetElevator_Update, 678) /* rac1.moby.moby1380.update */
++S41_POINT(Moby_RobotDog1382_Update, 679) /* rac1.moby.moby1382.update */
++S41_POINT(Moby_Shuttle1448_Update, 680) /* rac1.moby.moby1448.update */
++S41_POINT(Moby_Class1470_Update, 681) /* rac1.moby.moby1470.update */
++S41_POINT(Moby_Class1562_Update, 682) /* rac1.moby.moby750_spark_trigger.update */
++S41_POINT(Moby_Class1772_Update, 683) /* rac1.moby.fleet_reflection.update */
++S41_POINT(Moby_BlargShip1843_Update, 684) /* rac1.moby.moby1843.update */
++S41_POINT(Moby_Class1873_Update, 685) /* rac1.moby.moby1873.update */
++S41_POINT(Moby_Class1876_Update, 686) /* rac1.moby.moby1876.update */
++S41_POINT(Moby_Rocket41_Update, 687) /* rac1.moby.moby41.update */
++S41_POINT(Moby_Rocket564_Update, 688) /* rac1.moby.moby564.update */
++S41_POINT(Moby_Mine568_Update, 689) /* rac1.moby.moby568.update */
++S41_POINT(Moby_Class582_Update, 690) /* rac1.moby.path_junction.update */
++S41_POINT(Moby_ThrusterPackLockGreen_Update, 691) /* rac1.moby.energy_field_emitter.update */
++S41_POINT(Moby_ThrusterPackLockRed_Update, 692) /* rac1.moby.timed_lift.update */
++S41_POINT(Moby_FloatingPlatform587_Update, 693) /* rac1.moby.sinking_platform.update */
++S41_POINT(Moby_Class624_Update, 694) /* rac1.moby.falling_fireball.update */
++S41_POINT(Moby_Class628_Update, 695) /* rac1.moby.moby628.update */
++S41_POINT(Moby_Class644_Update, 696) /* rac1.moby.vendor_moby.update */
++S41_POINT(Moby_Class885_Update, 697) /* rac1.moby.hit_trigger.update */
++S41_POINT(Moby_Class983_Update, 698) /* rac1.moby.homing_spark_983.update */
++S41_POINT(Moby_DrekFightMissile_Update, 699) /* rac1.moby.moby1355.update */
++S41_POINT(Moby_Class1381_Update, 700) /* rac1.moby.moby1381.update */
++S41_POINT(Moby_Class1392_Update, 701) /* rac1.moby.moby1392.update */
++S41_POINT(Moby_Class1402_Update, 702) /* rac1.moby.moby1402.update */
++S41_POINT(Moby_DrekFinalBossRobot_Update, 703) /* rac1.moby.final_boss.update */
++S41_POINT(Moby_Class1432_Update, 704) /* rac1.moby.class_1432.update */
++S41_POINT(Moby_DeplanetizerGun_Update, 705) /* rac1.moby.moby1434.update */
++S41_POINT(Moby_RocketTank_Update, 706) /* rac1.moby.moby1454.update */
++S41_POINT(Moby_Class1563_Update, 707) /* rac1.moby.moby1563.update */
++S41_POINT(Moby_DeplanetizerGun1568_Update, 708) /* rac1.moby.moby1568.update */
++S41_POINT(Moby_Class1584_Update, 709) /* rac1.moby.moby1584.update */
++S41_POINT(Moby_Class1799_Update, 710) /* rac1.moby.moby1799.update */
++S41_POINT(Moby_Gadgebot1906_Update, 711) /* rac1.moby.moby1906.update */
+ 
+-static const openrac_script_point k_points[710] = {
++static const openrac_script_point k_points[712] = {
+     {"rac1.pad.process_report", "void(u32,u32,i32)", 3, k_S0_kinds, k_S0_names, OPENRAC_SV_VOID, k_Pad_ProcessReport_links, k_Pad_ProcessReport_thunks, S0_call},
+     {"rac1.player.update_motion_input", "void()", 0, k_S1_kinds, k_S1_names, OPENRAC_SV_VOID, k_Hero_UpdateMotionInput_links, k_Hero_UpdateMotionInput_thunks, S1_call},
+     {"rac1.player.turn_to_heading", "void(i32,f32,f32,f32)", 4, k_S2_kinds, k_S2_names, OPENRAC_SV_VOID, k_Hero_TurnToHeading_links, k_Hero_TurnToHeading_thunks, S2_call},
+@@ -1807,6 +1809,8 @@ static const openrac_script_point k_points[710] = {
+     {"rac1.fx.world_quad.draw", "void(u32,u32,i32)", 3, k_S49_kinds, k_S49_names, OPENRAC_SV_VOID, k_FX_DrawWorldQuad_links, k_FX_DrawWorldQuad_thunks, S49_call},
+     {"rac1.fx.thruster_flame.draw", "void(u32)", 1, k_S50_kinds, k_S50_names, OPENRAC_SV_VOID, k_FX_ThrusterFlame_Draw_links, k_FX_ThrusterFlame_Draw_thunks, S50_call},
+     {"rac1.fx.burst.spawn", "u32(u32,u32,i32,i32,i32,i32,f32)", 7, k_S51_kinds, k_S51_names, OPENRAC_SV_U32, k_FX_SpawnBurst_links, k_FX_SpawnBurst_thunks, S51_call},
++    {"rac1.space.transition", "void()", 0, k_S1_kinds, k_S1_names, OPENRAC_SV_VOID, k_Space_Transition_links, k_Space_Transition_thunks, S1_call},
++    {"rac1.level.initialize_runtime", "void()", 0, k_S1_kinds, k_S1_names, OPENRAC_SV_VOID, k_Level_InitializeRuntime_links, k_Level_InitializeRuntime_thunks, S1_call},
+     {"rac1.moby.class_1750.update", "void()", 0, k_S1_kinds, k_S1_names, OPENRAC_SV_VOID, k_Moby_Class1750_Update_links, k_Moby_Class1750_Update_thunks, S1_call},
+     {"rac1.moby.class_676.update", "void(u32)", 1, k_S41_kinds, k_S41_names, OPENRAC_SV_VOID, k_Moby_Class676_Update_links, k_Moby_Class676_Update_thunks, S41_call},
+     {"rac1.moby.class_482.update", "void(u32)", 1, k_S41_kinds, k_S41_names, OPENRAC_SV_VOID, k_Moby_Class482_Update_links, k_Moby_Class482_Update_thunks, S41_call},
+@@ -2446,7 +2450,7 @@ static const openrac_script_point k_points[710] = {
+     {"rac1.moby.moby1906.update", "void(u32)", 1, k_S41_kinds, k_S41_names, OPENRAC_SV_VOID, k_Moby_Gadgebot1906_Update_links, k_Moby_Gadgebot1906_Update_thunks, S41_call},
+ };
+ 
+-static const openrac_script_alias k_aliases[2190] = {
++static const openrac_script_alias k_aliases[2196] = {
+     {"Ammo_ChooseDrop", "rac1.ammo.choose_drop"},
+     {"Ammo_SpawnDrop", "rac1.ammo.spawn_drop"},
+     {"FUN_001fdd10", "rac1.text.msg_string"},
+@@ -2478,6 +2482,8 @@ static const openrac_script_alias k_aliases[2190] = {
+     {"FUN_00224368", "rac1.menu.equipped_preview.update"},
+     {"FUN_002269c0", "rac1.save.prepare"},
+     {"FUN_00226b08", "rac1.save.new_game_plus"},
++    {"FUN_00230f60", "rac1.level.initialize_runtime"},
++    {"FUN_00231ff0", "rac1.space.transition"},
+     {"FUN_002386e8", "rac1.vendor.icon_strip.draw"},
+     {"FUN_002389e0", "rac1.vendor.draw_details"},
+     {"FUN_0023a2c0", "rac1.moby.quad_moby.update"},
+@@ -3211,6 +3217,7 @@ static const openrac_script_alias k_aliases[2190] = {
+     {"Hud_QuickSelect_Init", "rac1.hud.quick_select.init"},
+     {"Hud_QuickSelect_Update", "rac1.hud.quick_select.update"},
+     {"Item_Give", "rac1.item.give"},
++    {"Level_InitializeRuntime", "rac1.level.initialize_runtime"},
+     {"Level_LoadGameplay", "rac1.level.load_gameplay"},
+     {"Menu_EquippedPreview_Draw", "rac1.menu.equipped_preview.draw"},
+     {"Menu_EquippedPreview_Update", "rac1.menu.equipped_preview.update"},
+@@ -3880,6 +3887,7 @@ static const openrac_script_alias k_aliases[2190] = {
+     {"Save_UpdateState", "rac1.save.update_state"},
+     {"Ship_InitTransition", "rac1.ship.init_transition"},
+     {"Ship_TravelTo", "rac1.ship.travel_to"},
++    {"Space_Transition", "rac1.space.transition"},
+     {"UI_DrawSprite", "rac1.ui.sprite.draw"},
+     {"UI_IconFrame", "rac1.ui.icon_frame"},
+     {"Vendor_BuildItemList", "rac1.vendor.build_item_list"},
+@@ -3924,6 +3932,8 @@ static const openrac_script_alias k_aliases[2190] = {
+     {"func_002255F8", "rac1.menu.equipped_preview.update"},
+     {"func_00227C78", "rac1.save.prepare"},
+     {"func_00227DB0", "rac1.save.new_game_plus"},
++    {"func_00232278", "rac1.level.initialize_runtime"},
++    {"func_00233308", "rac1.space.transition"},
+     {"func_00239A00", "rac1.vendor.icon_strip.draw"},
+     {"func_00239CF8", "rac1.vendor.draw_details"},
+     {"func_0023BF48", "rac1.moby.class_676.update"},
+@@ -8699,8 +8709,8 @@ static const openrac_script_class k_classes[224] = {
+ };
+ static const openrac_script_moby k_moby = {0xA6u, OPENRAC_SV_I16, 0x78u, 224, k_classes};
+ static const openrac_script_binding k_binding = {
+-    "rac1", 2, k_discs, 710, k_points, 7, k_fields, &k_moby,
+-    2190, k_aliases,
++    "rac1", 2, k_discs, 712, k_points, 7, k_fields, &k_moby,
++    2196, k_aliases,
+ };
+ 
+ const openrac_script_binding* openrac_game_script_binding(void) {
+diff --git a/port/renderer/frame/colour_graph_backend.h b/port/renderer/frame/colour_graph_backend.h
+index 961963139..e16c96aee 100644
+--- a/port/renderer/frame/colour_graph_backend.h
++++ b/port/renderer/frame/colour_graph_backend.h
+@@ -18,6 +18,9 @@ struct ColourInputs;
+ struct RasterInputs;
+ 
+ namespace backend {
++// Private temporary-scene compatibility boundary. Imports the currently bound
++// geometry, shader reads and framebuffer before one synchronous draw.
++[[nodiscard]] Result<void> record_bound_raster(std::string_view name, const std::function<void()>& record);
+ // Records preserved colour and optional world depth; captures survive an enclosing shared scope.
+ [[nodiscard]] Result<void> record_colour(
+     std::string_view name,
+diff --git a/port/renderer/vulkan/graph/colour_graph.cpp b/port/renderer/vulkan/graph/colour_graph.cpp
+index e4f62ddcc..4f7c84b59 100644
+--- a/port/renderer/vulkan/graph/colour_graph.cpp
++++ b/port/renderer/vulkan/graph/colour_graph.cpp
+@@ -173,6 +173,51 @@ Result<void> prepare_colour_reads(std::string_view name) {
+     return execution.run_prepared([](unsigned) {});
+ }
+ 
++Result<void> record_bound_raster(std::string_view name, const std::function<void()>& record) {
++    using namespace vkgl::detail;
++    const auto& state=g->state;
++    const auto* program=g->programs.find(state.program);
++    if(!program||!program->linked)return {};
++    prepare_frame();
++    const auto target=target_of(state.draw_framebuffer);
++    if(!target.colour||target.width<=0||target.height<=0||state.viewport[2]<=0||state.viewport[3]<=0)return {};
++    vkgl::GraphExecution execution;
++    auto pass=execution.make_pass(name);
++    pass.execution=graph::Stage::VertexShader|graph::Stage::FragmentShader;
++    const auto colour=execution.import_attachment("scene colour",state.draw_framebuffer,graph::Aspect::Colour);
++    if(!colour)return unexpected(colour.error());
++    pass.images.push_back({*colour,{},
++        {graph::Stage::ColourOutput,graph::Access::ReadWrite,graph::Layout::ColourAttachment},
++        graph::Load::Preserve,graph::Store::Preserve});
++    if(state.depth_test||state.stencil_test){
++        const auto aspects=state.stencil_test?graph::Aspect::Depth|graph::Aspect::Stencil:graph::Aspect::Depth;
++        const auto depth=execution.import_attachment("scene depth",state.draw_framebuffer,aspects);
++        if(!depth)return unexpected(depth.error());
++        pass.images.push_back({*depth,{aspects},
++            {graph::Stage::DepthTests,state.depth_mask?graph::Access::ReadWrite:graph::Access::Read,graph::Layout::DepthAttachment},
++            graph::Load::Preserve,graph::Store::Preserve});
++    }
++    const auto shaders=execution.capture_graphics_reads(pass);
++    if(!shaders)return unexpected(shaders.error());
++    const auto& vao=vertex_array();
++    for(const auto& attribute:program->compiled.attributes){
++        if(attribute.location<0||attribute.location>=kAttributes)continue;
++        const auto& bound=vao.attributes[attribute.location];
++        const auto* buffer=bound.enabled?g->buffers.find(bound.buffer):nullptr;
++        if(!buffer||!buffer->size||bound.format==VK_FORMAT_UNDEFINED)continue;
++        const auto input=execution.read_buffer("scene vertices",bound.buffer,graph::Stage::VertexInput,bound.divisor!=0&&!buffer->storage);
++        if(!input)return unexpected(input.error());
++        pass.buffers.push_back(*input);
++    }
++    if(const auto* elements=g->buffers.find(vao.elements);elements&&elements->size){
++        const auto input=execution.read_buffer("scene indices",vao.elements,graph::Stage::VertexInput);
++        if(!input)return unexpected(input.error());
++        pass.buffers.push_back(*input);
++    }
++    execution.add_pass(std::move(pass));
++    return execution.run([&](unsigned){record();});
++}
++
+ Result<void> prepare_raster_reads(std::string_view name, RasterInputs inputs) {
+     vkgl::GraphExecution execution;
+     auto pass = execution.make_pass(name);
+diff --git a/port/tests/graph_immediate_work_test.cpp b/port/tests/graph_immediate_work_test.cpp
+index 2b07c7c80..d9dd96b94 100644
+--- a/port/tests/graph_immediate_work_test.cpp
++++ b/port/tests/graph_immediate_work_test.cpp
+@@ -16,6 +16,7 @@
+ 
+ #include "common/stats.h"
+ #include "renderer/frame/surface_chain.h"
++#include "renderer/frame/colour_graph_backend.h"
+ #include "renderer/gl/framebuffer.h"
+ #include "renderer/gl/gl.h"
+ #include "renderer/gl/shader.h"
+@@ -480,9 +481,9 @@ void main(){result=vec4(0,1,0,1);}
+     clear_target(target, {0, 0, 0, 1});
+     check_requires_pass([] { glDrawArrays(GL_TRIANGLES, 0, 3); });
+     const auto before = vkgl::submission_counters();
+-    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
++    CHECK(renderer::backend::record_bound_raster("temporary scene raster", [] { glDrawArrays(GL_TRIANGLES, 0, 3); }));
+     const auto first = vkgl::submission_counters();
+-    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
++    CHECK(renderer::backend::record_bound_raster("temporary scene raster", [] { glDrawArrays(GL_TRIANGLES, 0, 3); }));
+     const auto second = vkgl::submission_counters();
+     CHECK(second.barriers == first.barriers);
+     glFinish();
+diff --git a/sdk/bindings/rac1.ids.lock b/sdk/bindings/rac1.ids.lock
+index c4c57a68d..5b2c13bc2 100644
+--- a/sdk/bindings/rac1.ids.lock
++++ b/sdk/bindings/rac1.ids.lock
+@@ -16,6 +16,7 @@ rac1.hud.quick_select.draw	pal:L00:00238C30	FUN_L00_002382a0,Hud_QuickSelect_Dra
+ rac1.hud.quick_select.init	pal:L00:00238478	FUN_L00_00237ae8,Hud_QuickSelect_Init,func_L00_00238478
+ rac1.hud.quick_select.update	pal:L00:00238530	FUN_L00_00237ba0,Hud_QuickSelect_Update,func_L00_00238530
+ rac1.item.give	pal:L00:002618D8	FUN_L00_00260860,Item_Give,func_L00_002618D8
++rac1.level.initialize_runtime	pal:00232278	FUN_00230f60,Level_InitializeRuntime,func_00232278
+ rac1.level.load_gameplay	pal:L00:002422D8	FUN_L00_00241940,Level_LoadGameplay,func_L00_002422D8
+ rac1.menu.equipped_preview.draw	pal:0021EE00	FUN_0021ddf8,Menu_EquippedPreview_Draw,func_0021EE00
+ rac1.menu.equipped_preview.update	pal:002255F8	FUN_00224368,Menu_EquippedPreview_Update,func_002255F8
+@@ -696,6 +697,7 @@ rac1.save.serialize	pal:0020BA00	FUN_0020abb0,Save_Serialize,func_0020BA00
+ rac1.save.update_state	pal:00209E68	FUN_002093d8,Save_UpdateState,func_00209E68
+ rac1.ship.init_transition	pal:L00:0028FCA0	FUN_L00_0028e9c8,Ship_InitTransition,func_L00_0028FCA0
+ rac1.ship.travel_to	pal:L00:00290030	FUN_L00_0028ed58,Ship_TravelTo,func_L00_00290030
++rac1.space.transition	pal:00233308	FUN_00231ff0,Space_Transition,func_00233308
+ rac1.text.msg_string	pal:001FE540	FUN_001fdd10,func_001FE540,msg_string
+ rac1.ui.icon_frame	pal:00200198	FUN_001ff960,UI_IconFrame,func_00200198
+ rac1.ui.sprite.draw	pal:00200468	FUN_001ffc30,UI_DrawSprite,func_00200468
+diff --git a/sdk/bindings/rac1.json b/sdk/bindings/rac1.json
+index d2ca69c7f..fb949834e 100644
+--- a/sdk/bindings/rac1.json
++++ b/sdk/bindings/rac1.json
+@@ -1074,6 +1074,28 @@
+         "ntsc": "FUN_L00_0026cbb0"
+       },
+       "about": "Spawns a spark (a type 0x15 particle; spawn_burst) at the vector at pos, moving by the vector at dir, for ticks ticks (none when 0): its RGBA colour fades from colour to fade as it shrinks from size, and while children is non-zero it throws off a spark of its current colour every other frame. Returns the particle, or 0. The sparks of many effects, explosions and debris among them; the Thruster-Pack's flames spawn theirs in 0x4F007FFF fading to 0x1FFFFFFF from their update (rac1.moby.moby167.update), so a replacement can recolour only those by swapping colour and fade while that update runs."
++    },
++    {
++      "id": "rac1.space.transition",
++      "name": "Space_Transition",
++      "signature": "void()",
++      "params": [],
++      "symbols": {
++        "pal": "func_00233308",
++        "ntsc": "FUN_00231ff0"
++      },
++      "about": "Planet transition after take-off, before campaign visits and destination loading change. Original preserves story sequences."
++    },
++    {
++      "id": "rac1.level.initialize_runtime",
++      "name": "Level_InitializeRuntime",
++      "signature": "void()",
++      "params": [],
++      "symbols": {
++        "pal": "func_00232278",
++        "ntsc": "FUN_00230f60"
++      },
++      "about": "Initializes the resident transition scene after native destination and presentation selection, before shared archives and destination assets are loaded. Invoked by the original space transition."
+     }
+   ],
+   "bases": {
+diff --git a/sdk/include/openrac/games/rac1.h b/sdk/include/openrac/games/rac1.h
+index 346914f8c..25b8f0c04 100644
+--- a/sdk/include/openrac/games/rac1.h
++++ b/sdk/include/openrac/games/rac1.h
+@@ -535,6 +535,19 @@ typedef void (*openrac_rac1_Pickup_StartScene)(int32_t scene);
+ #define OPENRAC_RAC1_SIG_GoldCase_StartDemo "void(u32,i32)"
+ typedef void (*openrac_rac1_GoldCase_StartDemo)(uint32_t moby, int32_t item);
+ 
++/* Space_Transition: Planet transition after take-off, before campaign visits and destination
++ * loading change. Original preserves story sequences. */
++#define OPENRAC_RAC1_HOOK_Space_Transition "Space_Transition"
++#define OPENRAC_RAC1_SIG_Space_Transition "void()"
++typedef void (*openrac_rac1_Space_Transition)(void);
++
++/* Level_InitializeRuntime: Initializes the resident transition scene after native destination
++ * and presentation selection, before shared archives and destination assets are loaded. Invoked
++ * by the original space transition. */
++#define OPENRAC_RAC1_HOOK_Level_InitializeRuntime "Level_InitializeRuntime"
++#define OPENRAC_RAC1_SIG_Level_InitializeRuntime "void()"
++typedef void (*openrac_rac1_Level_InitializeRuntime)(void);
++
+ /* ---- end of the generated hook points ---- */
+ 
+ #ifdef __cplusplus
+diff --git a/sdk/include/openrac/games/rac1.hpp b/sdk/include/openrac/games/rac1.hpp
+index 2f5412c24..34c031c71 100644
+--- a/sdk/include/openrac/games/rac1.hpp
++++ b/sdk/include/openrac/games/rac1.hpp
+@@ -595,6 +595,22 @@ struct FX_SpawnBurst {
+     using fn = uint32_t (*)(uint32_t, uint32_t, int32_t, int32_t, int32_t, int32_t, float);
+ };
+ 
++// Planet transition after take-off, before campaign visits and destination loading change. Original preserves story sequences.
++struct Space_Transition {
++    static constexpr const char* id = "rac1.space.transition";
++    static constexpr const char* name = "Space_Transition";
++    static constexpr const char* signature = "void()";
++    using fn = void (*)();
++};
++
++// Initializes the resident transition scene after native destination and presentation selection, before shared archives and destination assets are loaded. Invoked by the original space transition.
++struct Level_InitializeRuntime {
++    static constexpr const char* id = "rac1.level.initialize_runtime";
++    static constexpr const char* name = "Level_InitializeRuntime";
++    static constexpr const char* signature = "void()";
++    using fn = void (*)();
++};
++
+ // The update of class 1750, each tick; it gets no moby. Experimental: from the behaviour catalogue.
+ struct Moby_Class1750_Update {
+     static constexpr const char* id = "rac1.moby.class_1750.update";
+@@ -5736,6 +5752,7 @@ namespace hooks {
+         using give = rac1::Item_Give;
+     }  // namespace item
+     namespace level {
++        using initialize_runtime = rac1::Level_InitializeRuntime;
+         using load_gameplay = rac1::Level_LoadGameplay;
+     }  // namespace level
+     namespace menu {
+@@ -7723,6 +7740,9 @@ namespace hooks {
+         using init_transition = rac1::Ship_InitTransition;
+         using travel_to = rac1::Ship_TravelTo;
+     }  // namespace ship
++    namespace space {
++        using transition = rac1::Space_Transition;
++    }  // namespace space
+     namespace text {
+         using msg_string = rac1::msg_string;
+     }  // namespace text
+diff --git a/sdk/types/rac1.d.luau b/sdk/types/rac1.d.luau
+index 9ce348e1e..0b9f24a26 100644
+--- a/sdk/types/rac1.d.luau
++++ b/sdk/types/rac1.d.luau
+@@ -81,6 +81,8 @@ type HookPoint =
+     | "rac1.fx.world_quad.draw"
+     | "rac1.fx.thruster_flame.draw"
+     | "rac1.fx.burst.spawn"
++    | "rac1.space.transition"
++    | "rac1.level.initialize_runtime"
+     | "rac1.moby.class_1750.update"
+     | "rac1.moby.class_676.update"
+     | "rac1.moby.class_482.update"
+@@ -744,6 +746,7 @@ type HookPoint =
+     | "Hud_QuickSelect_Init"
+     | "Hud_QuickSelect_Update"
+     | "Item_Give"
++    | "Level_InitializeRuntime"
+     | "Level_LoadGameplay"
+     | "Menu_EquippedPreview_Draw"
+     | "Menu_EquippedPreview_Update"
+@@ -1413,6 +1416,7 @@ type HookPoint =
+     | "Save_UpdateState"
+     | "Ship_InitTransition"
+     | "Ship_TravelTo"
++    | "Space_Transition"
+     | "UI_DrawSprite"
+     | "UI_IconFrame"
+     | "Vendor_BuildItemList"
+@@ -1590,6 +1594,10 @@ type FX_DrawWorldQuadFn = (quad: number, matrix: number, mode: number) -> ()
+ type FX_ThrusterFlame_DrawFn = (flame: number) -> ()
+ -- rac1.fx.burst.spawn (FX_SpawnBurst) u32(u32,u32,i32,i32,i32,i32,f32): Spawns a spark (a type 0x15 particle; spawn_burst) at the vector at pos, moving by the vector at dir, for ticks ticks (none when 0): its RGBA colour fades from colour to fade as it shrinks from size, and while children is non-zero it throws off a spark of its current colour every other frame. Returns the particle, or 0. The sparks of many effects, explosions and debris among them; the Thruster-Pack's flames spawn theirs in 0x4F007FFF fading to 0x1FFFFFFF from their update (rac1.moby.moby167.update), so a replacement can recolour only those by swapping colour and fade while that update runs.
+ type FX_SpawnBurstFn = (pos: number, dir: number, colour: number, fade: number, ticks: number, children: number, size: number) -> number
++-- rac1.space.transition (Space_Transition) void(): Planet transition after take-off, before campaign visits and destination loading change. Original preserves story sequences.
++type Space_TransitionFn = () -> ()
++-- rac1.level.initialize_runtime (Level_InitializeRuntime) void(): Initializes the resident transition scene after native destination and presentation selection, before shared archives and destination assets are loaded. Invoked by the original space transition.
++type Level_InitializeRuntimeFn = () -> ()
+ -- rac1.moby.<class>.update (experimental): (moby: number) -> (), or () -> () where it gets no moby.
+ type MobyUpdateFn = (moby: number) -> ()
+ 

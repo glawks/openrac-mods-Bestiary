@@ -1,30 +1,114 @@
-name: Space Voyages frozen baseline
+name: Space Voyages
+
 on:
   push:
+    paths: ['space-voyages/**', '.github/workflows/space-voyages.yml']
   pull_request:
+    paths: ['space-voyages/**', '.github/workflows/space-voyages.yml']
   workflow_dispatch:
+
 permissions:
   contents: read
+
+env:
+  # Official develop snapshot, interface 1.42; no private SDK or engine patch.
+  OPENRAC_COMMIT: 77eb8339821ed5ad9ee2fabf0d81b83b970126b4
+  PYTHONUTF8: '1'
+  SOURCE_DATE_EPOCH: '1767225600'
+
 jobs:
-  space:
-    name: space-voyages / ${{ matrix.os }}
+  host:
+    name: Standalone mod / SDK 1.42 / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: windows-latest
+            audio_helper: Release/space_native_audio_bake.exe
+          - os: ubuntu-24.04
+            audio_helper: space_native_audio_bake
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - name: Check out mod source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check out pinned official SDK source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: OpenRAC/OpenRAC
+          ref: 77eb8339821ed5ad9ee2fabf0d81b83b970126b4
+          path: build-deps/openrac
+          sparse-checkout: sdk
+          submodules: false
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - run: python -m pip install Pillow
-      - run: cmake -S space-voyages -B build-space -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-      - run: cmake --build build-space --config Release --parallel 2
-      - run: ctest --test-dir build-space -C Release --output-on-failure
-      - run: python -m unittest discover -s space-voyages/tools -p "test_*.py"
-      - uses: actions/upload-artifact@v7
-        if: always()
+      - name: Install asset-tool build dependencies
+        run: python -m pip install -r space-voyages/tools/requirements-assets-build.txt
+      - name: Verify the SDK pin
+        run: >-
+          python -c "import os,pathlib,subprocess;
+          actual=subprocess.check_output(['git','-C','build-deps/openrac','rev-parse','HEAD'],text=True).strip();
+          assert actual==os.environ['OPENRAC_COMMIT'],actual;
+          assert '#define OPENRAC_MOD_API_MINOR 42' in pathlib.Path('build-deps/openrac/sdk/include/openrac/openrac_mod.h').read_text();
+          print('Verified official SDK commit',actual,'and interface 1.42')"
+      - name: Configure standalone public-SDK mod and host tests
+        run: >-
+          cmake -S space-voyages -B build-space
+          -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSPACE_VOYAGES_OFFICIAL_SDK=ON
+          -DOpenRACMod_DIR="${{ github.workspace }}/build-deps/openrac/sdk/cmake"
+      - name: Build standalone mod and host tests
+        run: cmake --build build-space --config Release --parallel 2
+      - name: Run host tests without game assets
+        run: ctest --test-dir build-space -C Release --output-on-failure
+      - name: Configure the C99 ship-provider example
+        run: >-
+          cmake -S space-voyages/examples/ship-provider -B build-provider
+          -DCMAKE_BUILD_TYPE=Release
+          -DOpenRACMod_DIR="${{ github.workspace }}/build-deps/openrac/sdk/cmake"
+      - name: Compile the C99 ship-provider example
+        run: cmake --build build-provider --config Release --parallel 2
+      - name: Configure standalone native audio codec helper
+        run: cmake -S space-voyages/tools/audio_bake -B build-audio -DCMAKE_BUILD_TYPE=Release
+      - name: Build standalone native audio codec helper
+        run: cmake --build build-audio --config Release --parallel 2
+      - name: Run synthetic Python and native codec contracts
+        env:
+          SPACE_AUDIO_BAKE_TOOL: ${{ github.workspace }}/build-audio/${{ matrix.audio_helper }}
+          SPACE_VOYAGES_SDK: ${{ github.workspace }}/build-deps/openrac/sdk
+        run: python -m unittest discover -s space-voyages/tools -p "test_*.py" -v
+      - name: Check upstream manifest schema with only the pinned private hook union
+        run: >-
+          python space-voyages/tools/check_manifest_compat.py
+          --sdk build-deps/openrac/sdk --manifest build-space/package/space_voyages/openrac-mod.json
+      - name: Freeze the code-only Windows asset preparer
+        if: runner.os == 'Windows'
+        run: >-
+          python space-voyages/tools/freeze_assets.py
+          --out build-helper/windows-x86_64 --work build-helper/work
+          --audio-baker "${{ github.workspace }}/build-audio/${{ matrix.audio_helper }}"
+      - name: Build and audit deterministic Windows release and corresponding source
+        if: runner.os == 'Windows'
+        run: >-
+          python space-voyages/tools/package_release.py
+          --build-package build-space/package/space_voyages
+          --helper-dir build-helper/windows-x86_64 --out dist-space
+      - name: Upload code-only Windows artifacts
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: space-tests-${{ matrix.os }}
+          name: space-voyages-0.9.0-preview.1-windows-x86_64
+          path: |
+            dist-space/*.zip
+            dist-space/SHA256SUMS
+            dist-space/release-audit.json
+          if-no-files-found: error
+      - name: Upload host test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: space-voyages-tests-${{ matrix.os }}
           path: build-space/Testing/Temporary/LastTest.log
+          if-no-files-found: warn

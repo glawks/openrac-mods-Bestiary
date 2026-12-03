@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "client_api.hpp"
 #include "destination_gateway.hpp"
 #include "garage_destination_adapter.hpp"
 
@@ -9,7 +10,7 @@ namespace spacevoyages {
 // current body's alternate route. Future catalogs use RegisteredDestination.
 class DestinationClient final {
 public:
-    DestinationClient(const openrac_api* api,openrac_mod* mod)noexcept:gateway_(api,mod){}
+    DestinationClient(const ClientApi* api,openrac_mod* mod)noexcept:gateway_(api,mod){}
     DestinationClient(const DestinationClient&)=delete;
     DestinationClient& operator=(const DestinationClient&)=delete;
     bool supported()const noexcept{return gateway_.supported();}

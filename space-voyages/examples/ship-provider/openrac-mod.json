@@ -1,0 +1,13 @@
+{
+ "format": 2,
+ "id": "space-voyages-scout",
+ "name": "Space Voyages authored scout example",
+ "version": "1.0.0",
+ "author": "Space Voyages contributors",
+ "description": "Adds an authored geometric scout to the Space Voyages ship menu.",
+ "license": "MIT",
+ "api": "1.20",
+ "load": {"after": ["space-voyages"]},
+ "games": {"rac1": ["pal", "ntsc"]},
+ "settings": [{"key":"available","name":"Show scout","type":"bool","default":true,"description":"Further restricts the owned Green ship; never grants ownership."}]
+}

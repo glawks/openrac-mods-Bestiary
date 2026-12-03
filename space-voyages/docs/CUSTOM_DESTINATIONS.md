@@ -40,6 +40,24 @@ delle navi, profilo, contenuti del livello e politica di ritorno alla campagna.
 Queste regole non entrano nel gateway condiviso. Un altro pianeta può avere
 regole diverse senza ereditare le regole della flotta.
 
+La progressione segue la stessa separazione. Il programma nativo usato da un
+mondo aggiunto contiene flag locali che non dimostrano uno sblocco di campagna.
+Casa fornisce per questo il proprio snapshot canonico PAL. `CampaignProgress`
+preferisce `veldin_garage_query_campaign_v2` da 96 byte e usa la precedente
+query v1 da 80 byte soltanto se l'export v2 è assente. Una v2 non valida o
+non pronta non viene aggirata interrogando la v1. La Session lo
+consuma soltanto quando l'origine logica è Casa; non ripiega sulla RAM di quel
+mondo se la query fallisce. I normali mondi di campagna mantengono le proprie
+letture native. Il gateway non conosce questo export e non riceve regole sui
+salvataggi. [API.md](API.md#progressione-canonica-del-provider-pal) documenta
+il contratto separato dalla flotta v1 e dall'API Space v1.
+
+Un futuro pianeta definisce la propria policy di progressione e, se necessaria,
+una fonte canonica verificabile. Non deve copiare implicitamente la regola
+di Veldin o usare i flag del template come progressi persistenti. L'identità
+registrata determina quale policy applicare; un numero di livello da solo
+non può sceglierla.
+
 ## Cosa definisce un futuro pianeta
 
 Un'integrazione completa fornisce tre elementi separati:
@@ -65,3 +83,13 @@ I test del gateway verificano identità, template condivisi, registrazioni
 sostituite/scadute, fallimento del commit e consumo una sola volta. I test
 precedenti della facciata e della Session mantengono il confronto sulle rotte
 di campagna e garage. Sono prove CPU, distinte dalle prove native del contenuto.
+
+La candidata di rifinitura supera 41/41 suite CPU, inclusa la progressione v2.
+La precedente build d'ingresso completa la prova privata PAL `o7`: quattro
+viaggi con mete 18 → 18 → 2 → 18, ritorno alla stessa Casa `ADDED` e 31 PNG
+verificati. `cl1` prova separatamente l'annullamento della scena e il nuovo
+imbarco dalla stessa Casa, conservando la progressione canonica. Le ricevute
+restano legate ai rispettivi binari. Le altre destinazioni custom e la ripresa
+persistente con SDK15 richiedono prove native proprie; il consumer v2 CPU non
+le sostituisce. Ricevute e pin sono in [VALIDATION.md](VALIDATION.md) e
+[VELDIN_GARAGE.md](VELDIN_GARAGE.md); il candidato rimane privato.

@@ -7,9 +7,18 @@ namespace spacevoyages {
 namespace {
 std::size_t index(SceneAudioClipId id){return static_cast<std::size_t>(id);}
 bool range(float value,float low,float high){return std::isfinite(value)&&value>=low&&value<=high;}
+std::uint32_t voice_register(std::int32_t request,const SceneAudioDistance& d)noexcept {
+    const auto volume=std::clamp<std::int64_t>((std::int64_t(request)*d.bank_volume)>>10,0,127);
+    const auto scalar=(127*258*volume/127)*d.tone_volume/127;
+    // Native centre-pan curve: truncate(0x3fff*cos(pi/4)) == 11584.
+    const auto channel=11584*scalar/0x3fff;
+    return std::uint32_t((channel*channel/0x7ffe)>>1);
+}
 bool valid(const SceneAudioAssets& assets){
     std::uint64_t bytes=0;
-    for(const auto& clip:assets.clips){
+    for(std::size_t i=0;i<assets.clips.size();++i){const auto& clip=assets.clips[i];
+        if(clip.distance&&(!spatial_audio_clip(static_cast<SceneAudioClipId>(i))||
+            clip.samples.empty()||!valid_audio_distance(*clip.distance)))return false;
         if(clip.samples.empty())continue;
         if(clip.sample_rate<8000||clip.sample_rate>96000||(clip.channels!=1&&clip.channels!=2)||
            clip.samples.size()%clip.channels||!range(clip.gain,0,4)||!range(clip.pitch,.25f,4))return false;
@@ -26,6 +35,27 @@ bool valid(const SceneAudioAssets& assets){
     }
     return true;
 }
+}
+bool valid_audio_distance(const SceneAudioDistance& d)noexcept {
+    const float span=d.far_distance-d.near_distance;
+    return range(d.near_distance,0,1000000)&&range(d.far_distance,0,1000000)&&d.far_distance>d.near_distance&&
+        (!(d.flags&1)||(std::isfinite(span*span)&&span*span>0))&&
+        d.near_request>=32&&d.near_request<=65535&&d.far_request>=0&&d.far_request<=d.near_request&&
+        d.flags<=255&&d.bank_volume<=127&&d.tone_volume<=127&&voice_register(d.near_request,d)>0;
+}
+float audio_distance_gain(const SceneAudioDistance& d,float distance)noexcept {
+    if(!valid_audio_distance(d)||!std::isfinite(distance)||distance<0)return 0;
+    std::int32_t request=d.near_request;
+    if(distance>=d.far_distance)request=d.far_request;
+    else if(distance>d.near_distance){
+        const float remaining=d.far_distance-distance,span=d.far_distance-d.near_distance;
+        const float delta=float(d.near_request-d.far_request);
+        // Keep the original C float operation order and truncate toward zero.
+        const float scaled=(d.flags&1)?remaining*remaining*delta/(span*span):remaining*delta/span;
+        request=d.far_request+std::int32_t(scaled);
+    }
+    if(request<32)return 0; // Original native allocator minimum request.
+    return float(voice_register(request,d))/float(voice_register(d.near_request,d));
 }
 bool SceneAudio::initialize(const SceneAudioAssets& assets,SceneAudioBackend backend)noexcept {
     close();stats_={};last_shot_=last_event_=0;last_damage_=last_respawns_=0;last_destroyed_=false;ship_profile_=nullptr;boost_=0;last_scene_seconds_=-1.;
@@ -56,8 +86,19 @@ bool SceneAudio::loop(std::uint32_t& voice,SceneAudioClipId clip,bool music,floa
     voice=backend_.play(backend_.user,clips_[index(clip)],params(clip,true,music,gain,pitch));
     if(!voice)stats_.failed=true;return voice!=0;
 }
-void SceneAudio::cue(SceneAudioClipId clip,float gain){
+void SceneAudio::cue(SceneAudioClipId clip,float gain,const Vec3* emitter,const Vec3* listener){
     if(stats_.failed||!has(clip))return;
+    const auto& distance=assets_->clips[index(clip)].distance;
+    if(distance){
+        if(!emitter||!listener||!finite(*emitter)||!finite(*listener)){
+            ++stats_.skipped_spatial_cues;return;
+        }
+        const auto delta=*emitter-*listener;const float separation=length(delta);
+        if(!finite(delta)||!std::isfinite(separation)){++stats_.skipped_spatial_cues;return;}
+        const float attenuation=audio_distance_gain(*distance,separation);
+        if(attenuation<=0)return; // Legitimately inaudible: no native voice allocated.
+        gain*=attenuation;
+    }
     for(auto& voice:effects_)if(!voice){
         voice=backend_.play(backend_.user,clips_[index(clip)],params(clip,false,false,gain));
         if(voice)++stats_.one_shots_played;else stats_.failed=true;return;
@@ -72,6 +113,7 @@ void SceneAudio::voices(){
 }
 void SceneAudio::consume_combat(const SceneAudioFrame& frame,bool playable){
     if(!frame.combat)return;
+    const Vec3* listener=frame.listener_position?&*frame.listener_position:nullptr;
     std::array<const SpaceProjectile*,SpaceCombat::projectile_capacity> shots{};std::size_t count=0;
     for(const auto& p:frame.combat->projectiles())if(p.id>last_shot_)shots[count++]=&p;
     std::sort(shots.begin(),shots.begin()+count,[](auto a,auto b){return a->id<b->id;});
@@ -80,7 +122,7 @@ void SceneAudio::consume_combat(const SceneAudioFrame& frame,bool playable){
         const auto identity=frame.identity?frame.identity:ship_identity_from_native_class(frame.ship_class);
         const auto* selected=identity?ship_profile(*identity):nullptr;
         if(playable&&p.lifetime>0&&selected&&selected->weapons_allowed){
-            const auto& profile=assets_->ships[selected->slot];++stats_.laser_events;cue(profile.laser,profile.laser_gain);
+            const auto& profile=assets_->ships[selected->slot];++stats_.laser_events;cue(profile.laser,profile.laser_gain,&p.birth_position,listener);
         }
     }
     std::array<const SpaceCombatEvent*,SpaceCombat::event_capacity> events{};count=0;
@@ -89,8 +131,8 @@ void SceneAudio::consume_combat(const SceneAudioFrame& frame,bool playable){
     std::sort(events.begin(),events.begin()+count,[](auto a,auto b){return a->id<b->id;});
     for(std::size_t i=0;i<count;++i){const auto& e=*events[i];if(e.scene_seconds>frame.scene_seconds+1e-6)break;
         last_event_=e.id;if(!playable)continue;
-        if(e.kind==SpaceCombatEventKind::Destroyed){++stats_.rock_destructions;cue(SceneAudioClipId::RockDestroyed);}
-        else {++stats_.impact_events;cue(SceneAudioClipId::RockHit);}
+        if(e.kind==SpaceCombatEventKind::Destroyed){++stats_.rock_destructions;cue(SceneAudioClipId::RockDestroyed,1,&e.position,listener);}
+        else {++stats_.impact_events;cue(SceneAudioClipId::RockHit,1,&e.position,listener);}
     }
 }
 void SceneAudio::tick(const SceneAudioFrame& frame)noexcept {

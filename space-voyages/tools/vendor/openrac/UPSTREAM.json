@@ -1,0 +1,346 @@
+{
+  "schema": 1,
+  "project": "OpenRAC",
+  "url": "https://github.com/OpenRAC/OpenRAC",
+  "snapshot": "Space Voyages 0.8.4 / OpenRAC format-4 editor and matching audio API",
+  "reason": "Pinned readers preserve the established ship topology, authored lighting and native audio output.",
+  "licenses": {
+    "editor": "MIT",
+    "port": "GPL-3.0-or-later",
+    "tools/openrac_common": "GPL-3.0-or-later"
+  },
+  "files": {
+    "COPYING": {
+      "bytes": 35823,
+      "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809"
+    },
+    "editor/assets.py": {
+      "bytes": 84329,
+      "sha256": "01d2a61e8789c66236fcfd57a75fe8139d17e5f167d0cb05efa76cbe22b57ff1"
+    },
+    "editor/audio.py": {
+      "bytes": 40351,
+      "sha256": "5076c9f7588a8bbaa3aa79a77c6ff8a26c9058627938b7ab33ded2c67e5d1a93"
+    },
+    "editor/carry.py": {
+      "bytes": 19043,
+      "sha256": "eea7e600ed446fb431bf22d327f7ae9cb1922a4c00c876434aa8369dd4337162"
+    },
+    "editor/collision.py": {
+      "bytes": 37078,
+      "sha256": "ccec2d508e72b3e796f242f9e40d19957f36f7af7c1f9d36e79e63a242bd0c1b"
+    },
+    "editor/collision_scene.py": {
+      "bytes": 29332,
+      "sha256": "c9ceec5c9631dae947518032f1b2417567b93c5a9dc496665416c66f53447dd4"
+    },
+    "editor/cparse.py": {
+      "bytes": 11817,
+      "sha256": "fb9a2fab729b6a3f6a7a919d94aed58a32c6c7ddb7cc8b13142762096e0e876c"
+    },
+    "editor/disc.py": {
+      "bytes": 13797,
+      "sha256": "ba3bce5cd620c892c7a2ecd49d6d1ce492680663e4c7fc16ee90b4f5228ae8b2"
+    },
+    "editor/enhanced/__init__.py": {
+      "bytes": 55,
+      "sha256": "e83c8f7dac1254e46218511aa127143b09dc950fe982f72260627f969dac4a16"
+    },
+    "editor/enhanced/bake_inputs.py": {
+      "bytes": 3081,
+      "sha256": "e4698063f00f1cfab255b0d8f7ce1cf4f22ea8b05ffd9922300d414f4762636a"
+    },
+    "editor/enhanced/emission.py": {
+      "bytes": 6952,
+      "sha256": "abca381ce02618f47bf90a05a8976c161e511072727bc1aa55b7f70349cd9716"
+    },
+    "editor/enhanced/liquids.py": {
+      "bytes": 7444,
+      "sha256": "0363233be2fbf2499aada32421ed007bab199136941b25cc4957271c440fe587"
+    },
+    "editor/enhanced/profiles.py": {
+      "bytes": 3054,
+      "sha256": "873895f3797b85751422441f9e6c06b974ddf6a756f913ce510bec15baf747b5"
+    },
+    "editor/errors.py": {
+      "bytes": 1689,
+      "sha256": "53fd95821e593504f653ee4552bebe03c42971f99694538ff51682ee1d8e4bc1"
+    },
+    "editor/extract.py": {
+      "bytes": 38580,
+      "sha256": "283a9719379d288ace2e1da9b149dd4a91d6ce7d6343b7a99d5952d67e1dd933"
+    },
+    "editor/formats.py": {
+      "bytes": 8383,
+      "sha256": "68236fbe8dad2482ee02558a268149e07623d11435dd8a89abee85ac1ef63a65"
+    },
+    "editor/gamedata.py": {
+      "bytes": 90298,
+      "sha256": "5dcc8abe0f09424e6620ff1c6157994d817484c3922e8901c3389696f6dd4c84"
+    },
+    "editor/gameplay.py": {
+      "bytes": 7035,
+      "sha256": "2335e7fcf2ba8529d97bdba11bd50e2c56b7d7438e9dc543d55cd110622f091b"
+    },
+    "editor/games.py": {
+      "bytes": 17546,
+      "sha256": "436ceb900ee542b8b03c6a9566dc9662e845d3aed110f4e6ef686de8c73b430c"
+    },
+    "editor/gc_tie_colours.py": {
+      "bytes": 13451,
+      "sha256": "5b17c4b6ee2055c42b1d0756c0b11d4152422446211dbf4981670ca63b430dd0"
+    },
+    "editor/gltf.py": {
+      "bytes": 12973,
+      "sha256": "4c6f26a4e756550d14f23a59277d2670b41c0bbf06d0274df61f8a4b138cad56"
+    },
+    "editor/gltf_read.py": {
+      "bytes": 10146,
+      "sha256": "f66273c7908c1aaa6060ba4efb68189635f3b459ddce54ba58387bfdcfc370b9"
+    },
+    "editor/godot.py": {
+      "bytes": 35915,
+      "sha256": "62586cd58e6a65c579f89d57c362716e5a144a8d7f71a84d7832b95d65603028"
+    },
+    "editor/level.py": {
+      "bytes": 23816,
+      "sha256": "d3a6db78e3829385c2f88896ba1ef2dbde3e5f22dbf3a5a084a5c4d0c0c8cff1"
+    },
+    "editor/LICENSE": {
+      "bytes": 1408,
+      "sha256": "3c18780e56b10e6a1cb902fff37101c9df4b32b0df435b4f7b29265ba78077a7"
+    },
+    "editor/lighting.py": {
+      "bytes": 12967,
+      "sha256": "989f6951f2f93756d294f81670a868e5e7551457f630dd4abe3579205fd59bcd"
+    },
+    "editor/map_mod.py": {
+      "bytes": 10361,
+      "sha256": "90d307e51038f1ea15eab24f5489911f70b4fe529d3c901930aed59a085f8924"
+    },
+    "editor/mesh.py": {
+      "bytes": 2621,
+      "sha256": "b6958f3b2cc1058017ae8b3317153f6a492adcb7c9749510bd546be1f5df0d77"
+    },
+    "editor/moby_anim.py": {
+      "bytes": 14834,
+      "sha256": "73f9baadbce8ac9de925aa982dae3bf4fe344b635030976492ba00744d4701d5"
+    },
+    "editor/moby_class.py": {
+      "bytes": 29726,
+      "sha256": "9a839b64d91d1dbd4ba86312d3441b16424cc51abc914918641cae6fbc8564b0"
+    },
+    "editor/moby_classes.tsv": {
+      "bytes": 10354,
+      "sha256": "a3e741ef2dc2d5061116aeff7c04a7e91562427a5d674fa32b6a5cff72297e22"
+    },
+    "editor/moby_collision.py": {
+      "bytes": 21772,
+      "sha256": "e6b3a939bd9fc423e904535e22d198b9126a0609391db20cd9050020e69ea61c"
+    },
+    "editor/moby_collision_scene.py": {
+      "bytes": 30618,
+      "sha256": "6b52f41885874c4c25c8f9bf5b93fd6ef67c7114342c8b1949590bdb04e5e380"
+    },
+    "editor/mobys.py": {
+      "bytes": 8958,
+      "sha256": "ec00eb412aff18f99187ce1808483138bca1c270928bfa374a607633e17f2475"
+    },
+    "editor/occlusion.py": {
+      "bytes": 4219,
+      "sha256": "5b455c5e10040b403b319a84dc8f08ba4fa534ab03e03873513fd27192e6e2a3"
+    },
+    "editor/overrides.py": {
+      "bytes": 66869,
+      "sha256": "1a2546355532b177359b72093e107719e1967d7a282e2839795a13e06cd7ae15"
+    },
+    "editor/pack.py": {
+      "bytes": 39175,
+      "sha256": "d59028f41f53a49b4930e1f1966552909bbb14d5ba156b3cc8f3bc34ff3d5322"
+    },
+    "editor/pngio.py": {
+      "bytes": 6145,
+      "sha256": "e3e1099adf5a7e11165191744e0d8b7a5afbfabe3341d92c0d2f8388df1a7678"
+    },
+    "editor/port.py": {
+      "bytes": 23093,
+      "sha256": "c27576bd2b95e95c9e766fe4588665362f14739aa54803b3851bffbe4b241f50"
+    },
+    "editor/progress_line.py": {
+      "bytes": 3492,
+      "sha256": "1705db0853ba45197ab421063d3b5f62309d03c8bbb07519395c7fe715756a05"
+    },
+    "editor/project_format.json": {
+      "bytes": 474,
+      "sha256": "3c8b2d3a7e956468afdc11dfaeb27eb3fff45afd78fbc5dc2af888bd340d845c"
+    },
+    "editor/scenery.py": {
+      "bytes": 6942,
+      "sha256": "2705e9dd05732f7a387a6418e8ce350dcf677f51c630494c37e7f5500040721e"
+    },
+    "editor/shrubs.py": {
+      "bytes": 11048,
+      "sha256": "3a804043fda04064d18c2efb628d2d03b353d10799a4215072a8389018aa5a30"
+    },
+    "editor/sky.py": {
+      "bytes": 11887,
+      "sha256": "0544e271849ee3780f7466929b3b69fc5532bf9f7f5aef582d4adf1dd141d91e"
+    },
+    "editor/spaceships.py": {
+      "bytes": 2735,
+      "sha256": "49946ae7ea8f3c53790e2c10b2c8b177875a543228ca3ef9ac3a2bb4013802f1"
+    },
+    "editor/static_assets.py": {
+      "bytes": 24930,
+      "sha256": "d743e2702bdc2be3acd913ed1f388993c6bc374ba15484c0b2426f67b163f0dd"
+    },
+    "editor/terrain.py": {
+      "bytes": 14294,
+      "sha256": "7654e2df2b9c0fb392724db0d27ee24680466933b74decad55701d2141bede01"
+    },
+    "editor/ties.py": {
+      "bytes": 11501,
+      "sha256": "b3662a06de79a966b049965c2a2a08349834677805d70b8627b16555546ebc1d"
+    },
+    "editor/util.py": {
+      "bytes": 4011,
+      "sha256": "db98abeb9cbb598b0bd0c5deb1b9a270987978711d1ca2904fd2b12ea4834c36"
+    },
+    "editor/wadpack.py": {
+      "bytes": 7683,
+      "sha256": "39a9ee0e1bd636738bbb71d009fb648495656f582c41169056a82a6a222ad624"
+    },
+    "editor/wads.py": {
+      "bytes": 18347,
+      "sha256": "bf7104ba667530cda22269ad9f3c85d2f6dbb2227f7b898b9549f24b0e81f76c"
+    },
+    "games/rac1/game.json": {
+      "bytes": 9799,
+      "sha256": "93f0250690e139e6fbb5b144c68bbe2ff1491db4c36149d997e45ced7892e931"
+    },
+    "games/rac2/game.json": {
+      "bytes": 6065,
+      "sha256": "d92fdc3bc16b1378003afa0ae8ccc109c61ac926bae49af857995d1bc9472dff"
+    },
+    "games/rac3/game.json": {
+      "bytes": 3613,
+      "sha256": "52d229c196d417a213b4c40abcbfb081e1a322818bd261995cde8c7a678180f6"
+    },
+    "games/rac4/game.json": {
+      "bytes": 3369,
+      "sha256": "caaa425e42e378fa232d6e72e6a1cc206b373d999e6cb6b8784fefe407176227"
+    },
+    "LICENSE.md": {
+      "bytes": 3184,
+      "sha256": "fbce1762e175b32a6f5240eb3768ac359cac8ac9a12beb339a7f10fe7a3f6635"
+    },
+    "port/assets/bytes.h": {
+      "bytes": 6731,
+      "sha256": "5e65f113194a4967cef1640fa11e5e6022c2883f09a4cf1c9e24ca39fb27f575"
+    },
+    "port/assets/sound/adpcm.cpp": {
+      "bytes": 8348,
+      "sha256": "1979707f865065a0572a0bdef4ab3405f3f19891d3c26cce11a92e928a265bc1"
+    },
+    "port/assets/sound/adpcm.h": {
+      "bytes": 4338,
+      "sha256": "fb32412fc6ef1084a01276ee99b547dae7125f23d062ccd3da7290fa9b1a8061"
+    },
+    "port/assets/sound/sound_bank.cpp": {
+      "bytes": 6951,
+      "sha256": "f70483f9d23daa1b52970ebe11168fad5b9c8e080b1f49107f86829f1cff1308"
+    },
+    "port/assets/sound/sound_bank.h": {
+      "bytes": 6381,
+      "sha256": "81d803ac79556cf7509f150ef6cf33c49b19bf7742c3bac96655a3acc930597b"
+    },
+    "port/assets/sound/vag.cpp": {
+      "bytes": 1390,
+      "sha256": "bcefc9347c49cbd23907b1d8107913a845df8eadda110dcbcb7f8f7f09110d5f"
+    },
+    "port/assets/sound/vag.h": {
+      "bytes": 1263,
+      "sha256": "d6f48d8bbb7a7c478157e9d434222675de88b23b0f38c8164938a0df19c5d2e4"
+    },
+    "port/audio/envelope.cpp": {
+      "bytes": 4586,
+      "sha256": "84eabc097d17a80c8795d422f603edc34f9d087c1480e1a32afdd05cdd80b7c4"
+    },
+    "port/audio/envelope.h": {
+      "bytes": 1945,
+      "sha256": "f79d91f958bc3565e7b877e385dc84075e27ce6d6fcd236cee201303320135b7"
+    },
+    "port/audio/pitch.cpp": {
+      "bytes": 3939,
+      "sha256": "1c1c9f696f23f257ab321234925087597e072bbf2635fe1444e82a556ada2a6b"
+    },
+    "port/audio/pitch.h": {
+      "bytes": 2623,
+      "sha256": "f0f08b617377f52a657ea9da5546f9ad022af43f301ad083f5bf471b4ab37e24"
+    },
+    "port/audio/reverb.cpp": {
+      "bytes": 10990,
+      "sha256": "c008c3201619315f598d194a861ca2c5be974aef13c769412114a6f3bbb0c923"
+    },
+    "port/audio/reverb.h": {
+      "bytes": 4219,
+      "sha256": "a9b75906cd99a47bcdedf305e30e73e526991bf068507bffbf49934123710317"
+    },
+    "port/audio/sound_player.cpp": {
+      "bytes": 42094,
+      "sha256": "71b49cad1058cf149d244cdd4fd6bfbf7c86e946221cc2340d10e3ef0a2b1ba9"
+    },
+    "port/audio/sound_player.h": {
+      "bytes": 8725,
+      "sha256": "fa200e64eff2f55dcf3fcace196a89b2532266407f7e2b3ee3e6cf49abfb86ef"
+    },
+    "port/audio/spu.cpp": {
+      "bytes": 11287,
+      "sha256": "d5166d07c889909036882d27c758fc9aa757a7c254ce190548b8ba5741441b02"
+    },
+    "port/audio/spu.h": {
+      "bytes": 6786,
+      "sha256": "71afa26914a2467205c5ab2df66cbfe26b3103f83598e4c600ce885df1b50686"
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "bytes": 19312,
+      "sha256": "d04da64a10540ad487a516e008f7a5065c3586cec11d0af567fdf7beddc40a04"
+    },
+    "tools/openrac_common/__init__.py": {
+      "bytes": 1549,
+      "sha256": "c506cbb8720a0ee4e4889406116d06da311def38a909492e3c24d4ddafd19264"
+    },
+    "tools/openrac_common/background.py": {
+      "bytes": 2403,
+      "sha256": "02bc459320cd7773be817ce9681b0299bbf1719d2c141f89b1c4e5f98e39260d"
+    },
+    "tools/openrac_common/digest.py": {
+      "bytes": 1835,
+      "sha256": "917471066362dd94eef00d484e36f6dc0d5132a591c59ce13f2831a851cb87da"
+    },
+    "tools/openrac_common/files.py": {
+      "bytes": 3642,
+      "sha256": "267c4024ddcdfaa3116b95a4de26d29d300f111d013316898c0e71fe60e63505"
+    },
+    "tools/openrac_common/games.py": {
+      "bytes": 4628,
+      "sha256": "2aeaf9222ae20615a3566cc59533809f0a237d85982de9403f1159f64e107a10"
+    },
+    "tools/openrac_common/iso9660.py": {
+      "bytes": 7977,
+      "sha256": "265df821713a4ee7fbda645d4bc0c425a36c3515890ea9ebfe10bff5cee216b8"
+    },
+    "tools/openrac_common/paths.py": {
+      "bytes": 3503,
+      "sha256": "1005f8a1eead5a5b309cf97a52c65fba7fe189a8ed06db3600f8853cabe49a4a"
+    },
+    "tools/openrac_common/proc.py": {
+      "bytes": 2894,
+      "sha256": "d59f0acb17edde51f244ad8ec6ef088bdf64b6da4485d511ad63abc3ca93c161"
+    },
+    "tools/openrac_common/tables.py": {
+      "bytes": 4273,
+      "sha256": "d12c98698f12968561ab708ba6cfe7e1a8daea97e8b987a93b03db574ae3b930"
+    }
+  }
+}

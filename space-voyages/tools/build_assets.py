@@ -136,14 +136,14 @@ def radar_asset(source,out):
     write_texture(out,'radar',image)
     return {'source':'Gemlik native FX50, original fighter radar frame/grid; combat health FX49 excluded','region':source.region,'native_level':13,'fx_texture':50,'width':w,'height':h,'rgba_sha256':digest(image.tobytes())}
 
-def main():
+def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--iso',type=Path,required=True);p.add_argument('--levels',type=Path,required=True)
     p.add_argument('--editor',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--region',choices=('auto','ntsc','pal'),default='auto',help='Verified disc region; auto detects the known boot executable; mixed-region level exports are rejected')
     p.add_argument('--ship-overrides',type=Path,help='Active graphics pack; matching level98/level01 ship replacements win')
     p.add_argument('--full-galaxy',action='store_true',help='All 15 globes, original static Blarg/Gemlik/Fleet assemblies and three player ships')
-    args=p.parse_args();out=args.out.resolve()
+    args=p.parse_args(argv);out=args.out.resolve()
     if out.exists():raise ValueError('Refusing to overwrite an asset build')
     source=Source(args.iso,args.editor,args.region);entries=[];provenance={'format':1,'private':True,'game':'rac1','disc':source.region,'disc_identity':source.identity,'planets':{},'ships':{}}
     try:
