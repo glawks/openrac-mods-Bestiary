@@ -1,92 +1,104 @@
 # Space Voyages
 
-**0.9.0-preview.1** — free space flight for Ratchet & Clank (2002) on OpenRAC,
-by noire342. Fly between the game's 18 destinations with Gemlik's controls,
-original takeoff/landing, asteroid fields, ship weapons and Gemlik audio.
-Campaign coordinates still determine where you can land; mandatory story
-trips retain native travel.
+**Free spaceflight for Ratchet & Clank (2002), by noire342.**
 
-**A client with the separate Space Voyages scene/audio bridge is required.**
-Official SDK 1.42 does not supply that transport. Installing this mod on an
-unmodified official client does not enable free flight. The reproducible
-client patch targets [one exact revision](docs/OFFICIAL_SDK.md).
+Fly between 18 destinations with Gemlik's controls, original takeoff and landing,
+asteroid fields, ship weapons and native game audio. Campaign coordinates still
+determine where you can land; mandatory story trips retain native travel.
+
+**0.9.0-preview.2 · Windows x64 · official public SDK 1.42 · PAL v2.00**
+
+This preview uses the official client's ship hooks, camera, props, overlays and
+sound system. Install it as a normal mod: **no replacement client or private
+scene/audio bridge is required**. The first launch prepares resources locally
+from your own disc. The package and repository contain no game assets.
+
+[Download for Windows](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.2) ·
+[Guida rapida IT / Quick start EN](docs/QUICKSTART.md) ·
+[Build and official SDK](docs/OFFICIAL_SDK.md) ·
+[Local resource preparation](docs/ASSET_PREPARATION.md)
 
 ## Install
 
-Import your own supported disc into a separate compatible OpenRAC profile.
-Install the complete Windows x64 ZIP through **Mods → Add a mod** and enable
-the game's Mods switch. Keep the entire package; copying only the DLL omits
-the first-run extractor.
+1. Set up official OpenRAC on Windows x64 with public mod interface **1.42**
+   and your own **PAL Europe v2.00** disc (`SCES_509.16` / SCES-50916).
+2. Import the complete `space-voyages-0.9.0-preview.2-windows-x86_64.zip`
+   through **Mods → Add a mod**, then enable Space Voyages and the game's Mods switch.
+3. Leave **Scene assets folder / Cartella risorse** empty. Start the game from
+   the same profile and allow several minutes for the first local preparation.
+4. Load your campaign, board an acquired ship and confirm departure. Eligible
+   departures enter freeflight after the original takeoff.
 
-Leave **Scene assets folder / Cartella risorse** empty. The bundled extractor
-reads your local game data without rewriting the source ISO/native exports,
-then caches the generated models, textures and audio in the profile's per-mod
-data folder. First launch may take several minutes; later launches reuse the
-completed regional cache. No Python or separate editor install is needed for
-the packaged Windows extractor.
+Keep the entire archive's installed folder: its bundled Windows extractor needs
+no Python installation. Both the mod data folder and the installed mod folder
+must be writable. Local caches are reused on later launches; they are never
+included in the download. The [IT/EN guide](docs/QUICKSTART.md) explains the
+folder layout, controls, logs and recovery.
 
-The archive contains mod/extractor code and runtime notices, with no client,
-disc image, extracted game artwork/audio, memory card or RAM capture. Generated
-game resources stay on your PC. Follow the [mini guide IT/EN](docs/QUICKSTART.md)
-for installation layout, controls and startup errors.
+## Fly, explore, land
 
-## Disc scope
+| Control | Action |
+| --- | --- |
+| Left stick / D-pad | Steer; pull back to climb |
+| Cross | Boost |
+| Square / L1 | Lasers with Qwark's Shuttle or Blarg Fighter; Courier is unarmed |
+| Triangle | Land when the unlocked-destination prompt appears |
+| Select | Original galaxy map; set or clear a waypoint |
+| Start | Ship/pause menu; Up/Down + Cross selects, Triangle/Start resumes |
 
-| Profile | Identity | Scope |
-| --- | --- | --- |
-| `rac1/pal` | PAL v2.00, `SCES_509.16` / SCES-50916 | Native gameplay reference; enabled by the preview manifest |
-| `rac1/ntsc` | NTSC-U v1.00, `SCUS_971.99` / SCUS-97199 | Explicit extraction/native binding profile; host checks do not certify native gameplay |
+Settings control direct pitch, asteroid fields, contacts, collision damage,
+thruster flames and ship lasers. Music/Effects settings and the OpenRAC master
+volume apply through the engine audio system. Italian/English text follows the
+game language. Canonical ship preference uses the normal per-save lifecycle;
+scene-local respawn grants no campaign rewards.
 
-This preview enables PAL. NTSC-U extraction does not make an NTSC profile
-playable with the PAL release. PAL v1, Japanese revisions and other programs
-need their own integration and native tests. Windows x64 is the automatic
-preparation target; Linux source builds do not imply a tested Linux runtime.
-
-## Controls and ships
-
-- Left stick/D-pad: steer; pull back to climb. Cross: boost.
-- Square/L1: laser on Qwark's Shuttle or Blarg Fighter; Courier stays unarmed.
-- Triangle: land when the unlocked-destination prompt appears.
-- Select: original galaxy map; choose a destination to set/clear a waypoint.
-- Start: ship/pause menu; Up/Down + Cross selects, Triangle/Start resumes.
-
-Asteroids, contacts, damage, flames, weapons and direct pitch have separate
-settings. Scene-local respawn grants no campaign rewards. Original game
-Music/Effects controls and OpenRAC master volume apply. Italian/English text
-uses public game-language/device-label services when available, with native
-fallbacks. Canonical ship preference follows the normal per-save lifecycle.
-
-The first-run cache prepares the three canonical ships. Garage/Original needs
-its own compatible provider and validated resources; the extractor supplies
-no live cockpit capture. Garage ownership/progress stays with that provider.
+The local preparation supplies the three canonical ships. Original/Garage needs
+its own compatible provider and validated resources; the extractor supplies no
+live cockpit capture. Garage ownership and progress remain with that provider.
 
 ## Add ships or observe travel
 
-The [new ship-provider API](docs/SHIP_PROVIDERS.md) supports selectable authored
-meshes/textures, localized names, engine hardpoints, gates and selection events.
-Try the [buildable C99 scout provider](examples/ship-provider). Each visual uses
-an owned canonical base for physics, weapons and native landing; custom landed
-actors and arbitrary native cutscene skeletons are outside this interface.
+The [ship-provider API](docs/SHIP_PROVIDERS.md) adds selectable authored
+meshes/textures, localized names, engine hardpoints, eligibility gates and
+selection events. Start with the [buildable C99 scout provider](examples/ship-provider).
+Each presentation uses an owned canonical base for physics, weapons and native
+landing. Custom landed actors and arbitrary native cutscene skeletons are
+outside this interface.
 
-The existing [travel C API v1](docs/API.md) remains unchanged. SDK 1.42 exposes
+The existing [travel C API v1](docs/API.md) remains unchanged. SDK 1.42 publishes
 both tables through mod services; exported query fallbacks remain available.
-The mod targets public API 1.20 and guards optional newer calls. See
-[SDK42.md](docs/SDK42.md) and [OFFICIAL_SDK.md](docs/OFFICIAL_SDK.md).
+See [SDK42.md](docs/SDK42.md) for capability guards and service lifetime.
+
+## Compatibility and validation
+
+| Target | Scope |
+| --- | --- |
+| Windows x64, official public interface 1.42, `rac1/pal` | Stock-client preview target; PAL Europe v2.00 only |
+| NTSC-U v1.00, `SCUS_971.99` | Explicit canonical extraction profile; excluded from this preview's native gameplay manifest |
+| PAL v1, Japanese revisions, other clients/platforms | Outside this release's validated target |
+
+Native execution, GPU output, audible playback, saves and frame pacing require
+checks in the actual game. Host suites, extraction and builds establish only
+their respective checks. [Validation](docs/VALIDATION.md) and
+[receipts](docs/validation) apply to their named builds and scenarios.
+
+The [0.8.0 release](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.8.0)
+remains available unchanged. Earlier bridge builds have different requirements;
+use their matching historical instructions. Planetary flight and resident-station
+experiments are outside this preview.
 
 ## Build
 
-From this directory with the official SDK CMake package:
+From this directory with official SDK 1.42:
 
 ```powershell
-cmake -S . -B build/space-voyages -A x64 -DOpenRACMod_DIR="<OpenRAC>/sdk/cmake"
+cmake -S . -B build/space-voyages -A x64 -DOpenRACMod_DIR="<OpenRAC>/sdk/cmake" -DSPACE_VOYAGES_STOCK_CLIENT=ON
 cmake --build build/space-voyages --config Release
 ctest --test-dir build/space-voyages -C Release --output-on-failure
 ```
 
-CMake writes `build/space-voyages/package/space_voyages`; the complete archive
-needs a separate [extractor packaging step](docs/OFFICIAL_SDK.md).
-Build/host checks are separate from native gameplay, GPU output, physical audio
-and frame pacing. [Validation](docs/VALIDATION.md) and
-[receipts](docs/validation) apply to their named builds and scenarios.
+CMake writes `build/space-voyages/package/space_voyages`. The complete Windows
+archive also needs the [extractor packaging step](docs/OFFICIAL_SDK.md#build-the-complete-windows-package).
+Do not add locally generated resource caches to the source or release archive.
 
 Source: GPL-3.0-or-later. Public API headers and the scout example carry MIT notices.

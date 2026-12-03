@@ -72,7 +72,8 @@ class ReleaseTests(unittest.TestCase):
             (self.helper / 'LICENSES' / name).write_bytes(b'synthetic license text fixture\n')
         (self.build / release.DLL).parent.mkdir(parents=True)
         (self.build / release.DLL).write_bytes(pe(dll=True))
-        self.manifest = {'format': 2, 'id': release.MOD_ID, 'version': release.VERSION, 'api': '1.20',
+        self.manifest = {'format': 2, 'id': release.MOD_ID, 'version': release.VERSION, 'api': release.SDK_API,
+                         'hooks': sorted(release.STOCK_HOOKS),
                          'plugin': {'windows-x86_64': release.DLL}, 'games': {'rac1': ['pal']}}
         (self.build / 'openrac-mod.json').write_bytes(release.encoded(self.manifest))
         (self.mod / 'openrac-mod.json').write_bytes(release.encoded(self.manifest))
@@ -96,11 +97,31 @@ class ReleaseTests(unittest.TestCase):
         with zipfile.ZipFile(source) as archive:
             self.assertIn('CMakeLists.txt', archive.namelist())
             self.assertIn('tools/audio_bake/main.cpp', archive.namelist())
-            self.assertIn('tools/official-client/space-scene.patch', archive.namelist())
+            for name in ('official_assets', 'official_audio', 'official_renderer', 'official_travel'):
+                self.assertIn(f'src/{name}.cpp', archive.namelist())
+                self.assertIn(f'src/{name}.hpp', archive.namelist())
+            for name in ('official_audio', 'official_renderer', 'official_travel'):
+                self.assertIn(f'tests/{name}_test.cpp', archive.namelist())
+            self.assertIn('tools/native_sdk_assets.py', archive.namelist())
+            self.assertIn('tools/test_native_sdk_assets.py', archive.namelist())
+            self.assertIn('docs/validation/stock-sdk42.json', archive.namelist())
             self.assertFalse(any(n.endswith(('.dll', '.exe')) for n in archive.namelist()))
+        for path in (runtime, source):
+            with zipfile.ZipFile(path) as archive:
+                names = archive.namelist()
+                self.assertFalse(any('official-client/' in name or 'client-bridge-tests/' in name or
+                                     name.endswith(('space-scene.patch', 'prepare_client.py', 'check_manifest_compat.py',
+                                                    'test_manifest_compat.py')) for name in names))
+                report = json.loads(archive.read(release.AUDIT))
+                self.assertEqual(report['sdk'], release.SDK_METADATA)
+                self.assertEqual(report['content_audit']['stock_manifest'],
+                                 {'api': release.SDK_API, 'hooks': sorted(release.STOCK_HOOKS)})
+                self.assertEqual(report['validation_scope'], release.VALIDATION_SCOPE)
 
     def test_untracked_qa_assets_and_private_sdk_are_never_discovered(self):
-        for name in ('native-assets/font.png', 'support/sdk-1.14/openrac_mod.h', '.qa/private.bin', 'src/private_qa.cpp'):
+        for name in ('native-assets/font.png', 'support/sdk-1.14/openrac_mod.h', '.qa/private.bin', 'src/private_qa.cpp',
+                     'tools/official-client/space-scene.patch', 'tools/official-client/prepare_client.py',
+                     'tools/official-client/source.json', 'tools/client-bridge-tests/pcm_test.cpp'):
             path = self.mod / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'do not publish')
@@ -112,7 +133,10 @@ class ReleaseTests(unittest.TestCase):
                 self.assertFalse(any('private_qa' in name or '/sdk-1.14/' in name or name.endswith(('.png', '.iso', '.bin')) for name in names))
 
     def test_only_exact_x64_binary_names_and_no_asset_extensions_are_allowed(self):
-        for name in ('font.rgba.bin', 'ship.glb', 'music.wav', 'disc.iso', 'cards/save.ps2', '.qa/trace.md', 'openrac.exe'):
+        for name in ('font.rgba.bin', 'ship.glb', 'music.wav', 'disc.iso', 'cards/save.ps2', '.qa/trace.md', 'openrac.exe',
+                     'tools/official-client/source.json', 'tools/client-bridge-tests/pcm_test.cpp',
+                     'tools/space-scene.patch', 'tools/prepare_client.py', 'tools/check_manifest_compat.py',
+                     'native-ready.txt', 'native-inventory.sha256'):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 release.audit_entries({release.DLL: pe(True), release.HELPER: pe(), name: b'fixture'}, 'runtime')
         with self.assertRaises(ValueError):
@@ -169,6 +193,56 @@ class ReleaseTests(unittest.TestCase):
             release.package(self.build, self.helper, out, self.mod)
         with self.assertRaisesRegex(ValueError, 'Unsafe archive'):
             release.safe_name('../game.iso')
+
+    def test_only_exact_stock_api_version_hooks_and_transport_are_packaged(self):
+        changes = (
+            ('version', '0.9.0-preview.1', 'reviewed Space Voyages'),
+            ('api', '1.20', 'stock-API'),
+            ('hooks', ['rac1.space.transition', 'rac1.level.initialize_runtime', 'rac1.save.request_autosave'], 'official named hooks'),
+            ('hooks', sorted(release.STOCK_HOOKS) + ['rac1.ship.travel_to'], 'official named hooks'),
+            ('hooks', sorted(release.STOCK_HOOKS) + ['rac1.private.unreviewed'], 'official named hooks'),
+            ('hooks', ['rac1.ship.travel_to', 'rac1.ship.init_transition', None], 'official named hooks'),
+            ('vulkan_queue', True, 'private Vulkan transport'),
+            ('assets', 'assets', 'bundled assets'),
+            ('games', {'rac1': ['ntsc-u']}, 'PAL manifest'),
+        )
+        for target in (self.build, self.mod):
+            path = target / 'openrac-mod.json'
+            for key, value, message in changes:
+                with self.subTest(target=target.name, key=key, value=value):
+                    invalid = {**self.manifest, key: value}
+                    path.write_bytes(release.encoded(invalid))
+                    with self.assertRaisesRegex(ValueError, message):
+                        self.package()
+                    self.assertFalse((self.root / 'release').exists())
+                    path.write_bytes(release.encoded(self.manifest))
+
+    def test_archive_verification_rejects_rechecksummed_private_manifest_and_false_scope(self):
+        path = next(self.package().glob('*windows-x86_64.zip'))
+        with zipfile.ZipFile(path) as archive:
+            original = {name: archive.read(name) for name in archive.namelist()}
+        entries = dict(original)
+        manifest = json.loads(entries['openrac-mod.json'])
+        manifest['hooks'][0] = 'rac1.space.transition'
+        entries['openrac-mod.json'] = release.encoded(manifest)
+        report = json.loads(entries[release.AUDIT])
+        report['files'] = release.inventory({name: raw for name, raw in entries.items() if name not in (release.AUDIT, release.SUMS)})
+        entries[release.AUDIT] = release.encoded(report)
+        entries[release.SUMS] = release.checksums({name: raw for name, raw in entries.items() if name != release.SUMS})
+        tampered = self.root / 'private-manifest.zip'
+        release.write_zip(tampered, entries)
+        with self.assertRaisesRegex(ValueError, 'official named hooks'):
+            release.verify_archive(tampered)
+
+        entries = dict(original)
+        report = json.loads(entries[release.AUDIT])
+        report['validation_scope'] = 'Complete stock gameplay compatibility'
+        entries[release.AUDIT] = release.encoded(report)
+        entries[release.SUMS] = release.checksums({name: raw for name, raw in entries.items() if name != release.SUMS})
+        false_scope = self.root / 'false-scope.zip'
+        release.write_zip(false_scope, entries)
+        with self.assertRaisesRegex(ValueError, 'manifest-only validation scope'):
+            release.verify_archive(false_scope)
 
     def test_tampered_archive_payload_fails_checksum_verification(self):
         out = self.package()

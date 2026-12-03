@@ -1,5 +1,9 @@
 # Destinazioni custom e separazione delle responsabilità
 
+> Appunti del backend precedente. La preview 0.9 per OpenRAC ufficiale
+> include le destinazioni della campagna. Le integrazioni di questo documento
+> descrivono il vecchio trasporto delle destinazioni aggiunte.
+
 Una destinazione custom è identificata dal proprio manifest ID. Il programma
 nativo è soltanto il modello di esecuzione: due mondi che usano `level: 18`
 non diventano lo stesso pianeta. Posizione nel menu, handle del registro e

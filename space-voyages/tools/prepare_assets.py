@@ -395,14 +395,28 @@ def main(argv=None):
     parser.add_argument('--levels', type=Path, help='Optional unmodified OpenRAC format-4 exports; only required levels are read')
     parser.add_argument('--audio-baker', type=Path, help='Optional matching native offline renderer (embedded in release executable)')
     parser.add_argument('--verify', type=Path, help='Verify an existing complete cache without an ISO or editor installation')
+    parser.add_argument('--native-from', type=Path, help='Export an existing verified SceneAssets cache to stock SDK GLB/WAV resources; --out is a NEW plugin-local folder')
+    parser.add_argument('--native-out', type=Path, help='Also export stock SDK resources to this NEW plugin-local folder after ordinary preparation')
+    parser.add_argument('--verify-native', type=Path, help='Verify an existing plugin-local native SDK resource folder')
     args = parser.parse_args(argv)
     try:
-        if args.verify:
+        if args.verify_native:
+            import native_sdk_assets
+            result = native_sdk_assets.verify(args.verify_native.resolve())
+        elif args.native_from and args.out:
+            import native_sdk_assets
+            result = native_sdk_assets.export(args.native_from, args.out, args.region)
+        elif args.verify:
             result = verify_cache(args.verify.resolve(), args.region)
         elif args.data and args.region and args.out:
+            if args.native_out and args.native_out.resolve().exists():
+                raise ValueError('Native SDK output already exists; choose a NEW plugin-local folder')
             result = prepare(args.data, args.region, args.out, args.levels, args.audio_baker)
+            if args.native_out:
+                import native_sdk_assets
+                result['native_sdk_resources'] = native_sdk_assets.export(args.out, args.native_out)
         else:
-            parser.error('provide --data, --region and --out, or --verify')
+            parser.error('provide --data, --region and --out; --native-from and --out; --verify; or --verify-native')
         print(json.dumps(result, indent=2), flush=True)
         return 0
     except (OSError, ValueError, KeyError, AssertionError, struct.error) as error:

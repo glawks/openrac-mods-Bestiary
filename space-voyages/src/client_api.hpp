@@ -36,6 +36,12 @@ struct ClientApi final : openrac_api {
     int (*destination_cancel)(openrac_mod*, uint64_t ticket_or_token)=nullptr;
 
     ClientApi():openrac_api{}{}
+    // Stock-client construction. Presentation is implemented inside the mod
+    // with public props/camera/audio calls; no host extension is queried.
+    explicit ClientApi(const openrac_api& core):openrac_api{},bridge_size(0) {
+        if(!public_core_compatible(&core))throw std::runtime_error("Incomplete public OpenRAC SDK interface");
+        std::memcpy(static_cast<openrac_api*>(this),&core,std::min<std::size_t>(core.size,sizeof(openrac_api)));
+    }
     ClientApi(const openrac_api& core,const space_voyages_bridge_v1& bridge) : openrac_api{},bridge_size(bridge.size) {
         if(!public_core_compatible(&core))throw std::runtime_error("Incomplete public OpenRAC SDK interface");
         if(bridge.size<sizeof bridge||bridge.abi!=SPACE_VOYAGES_BRIDGE_ABI)

@@ -1,10 +1,37 @@
 # Local game asset preparation
 
+**0.9.0-preview.2 · official SDK 1.42 stock client · Windows x64 / PAL v2.00**
+
 The public Space Voyages package contains **zero Ratchet & Clank assets**.
 It ships executable/source tools and their licenses. Models, textures, fonts,
 effects, and PCM audio are derived on the player's computer from their own disc.
 The preparer never downloads resources, launches the game, opens an audio
 device, changes the source ISO/exports, or requires a private RAM capture.
+
+## Two local caches
+
+Leave `assets_directory` empty for normal first-run preparation. The complete
+Windows package contains the helper; players need no Python or separate editor.
+The official SDK backend prepares two distinct outputs:
+
+| Cache | Automatic location | Purpose |
+| --- | --- | --- |
+| Canonical resources | `<mod-data>/scene-assets/native-assets-v1-pal` | Verified scene data read by the mod and the converter |
+| Stock SDK resources | `<plugin>/assets/native-sdk42-v1-pal` | Plugin-relative GLB models, images and WAV effects for official APIs |
+
+`<mod-data>` is the host-provided per-mod data directory; `<plugin>` is the
+installed Space Voyages folder. Both must be writable. Damaged output is not
+reused: a fresh sibling may receive a `-retry-N` suffix. The logs are
+`<mod-data>/scene-assets/prepare-pal.log` and `prepare-native.log`.
+The public prop/sound file APIs require resources under the plugin folder,
+so copying only a canonical cache into mod data is insufficient.
+
+Both caches contain player-derived game resources. **Keep them out of source
+control, public packages and uploads.** The helper reads source data without
+changing it, publishes new outputs atomically, and verifies completed caches
+before reuse. No private bridge or patched client is required.
+
+## Manual canonical preparation
 
 The Windows mod can invoke the bundled helper on first load. Manual use is:
 
@@ -36,12 +63,41 @@ SHA-256 inventory, geometry/index/texture dimensions, finite unit normals,
 JSON/TSV agreement, catalog completeness, and all 13 PCM role dimensions.
 It detects missing, added or changed cache files.
 
+## Stock SDK conversion and verification
+
+For a manual setup, run the bundled helper from the installed plugin folder
+after canonical preparation. Choose a **new** output inside that plugin:
+
+```powershell
+.\tools\windows-x86_64\space-voyages-assets.exe --native-from "C:\path\to\native-assets-v1-pal" --region pal --out ".\assets\native-sdk42-v1-pal"
+.\tools\windows-x86_64\space-voyages-assets.exe --verify-native ".\assets\native-sdk42-v1-pal"
+```
+
+`--native-from` accepts a complete, verified canonical cache. It converts the
+models into stock prop GLB groups, preserves authored/native color data, and
+writes 16-bit WAV effects with exact intro/loop slices. The native PAL music
+stream uses the original disc sector metadata; the runtime opens no external
+audio device. Existing output is refused, and the canonical source is checked
+unchanged before publication.
+
+The output contains `native-assets.tsv`, `native-assets.json`,
+`native-inventory.sha256` and `native-ready.txt`. The marker is
+`SVSDK42ASSET1\npal\n`; the inventory and manifest describe the files and
+verified source. `--verify-native` checks the completed representation without
+requiring the original temporary directory. Runtime checks the regional marker
+and inventory before reuse. These are local files, never package contents.
+
+The source invocation is `python tools/prepare_assets.py --native-from ...`
+with the same options and build dependencies. NTSC-U canonical extraction
+does not enable the PAL-only stock gameplay manifest or certify NTSC audio.
+
 ## First preparation
 
 Allow several minutes and roughly 2 GiB of temporary free disk space. The helper
 prints progress to stdout; the mod's bootstrap captures it in its preparation
 log. The first complete PAL preparation measured 373.453 seconds on the author's
-computer. Subsequent loads use the complete cache. Temporary files are created
+computer for the canonical pipeline; it is not a timing guarantee for the
+two-stage stock setup. Subsequent loads use the complete caches. Temporary files are created
 beside the requested output and cleaned up after success or a reported failure.
 
 The pipeline uses the established OpenRAC editor's readers and native audio

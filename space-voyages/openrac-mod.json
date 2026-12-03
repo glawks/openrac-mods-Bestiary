@@ -2,11 +2,10 @@
   "format": 2,
   "id": "space-voyages",
   "name": "Space Voyages",
-  "version": "0.9.0-preview.1",
+  "version": "0.9.0-preview.2",
   "author": "noire342",
   "license": "GPL-3.0-or-later",
-  "api": "1.20",
-  "vulkan_queue": true,
+  "api": "1.42",
   "reads_games": ["rac1"],
   "description": "Free space flight with the original takeoff and landing sequences, asteroid fields, ship weapons and Gemlik audio.\n\nVolo libero nello spazio con decollo e atterraggio originali, campi di asteroidi, armi di bordo e audio di Gemlik.",
   "games": {
@@ -19,9 +18,9 @@
     "linux-x86_64": "space_voyages.so"
   },
   "hooks": [
-    "rac1.space.transition",
-    "rac1.save.request_autosave",
-    "rac1.level.initialize_runtime"
+    "rac1.ship.travel_to",
+    "rac1.ship.init_transition",
+    "rac1.save.request_autosave"
   ],
   "load": {
     "after": [

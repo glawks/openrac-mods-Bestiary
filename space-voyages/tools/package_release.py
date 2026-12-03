@@ -25,9 +25,13 @@ from urllib.parse import unquote, urlsplit
 import zipfile
 import zlib
 
-VERSION = '0.9.0-preview.1'
+VERSION = '0.9.0-preview.2'
 MOD_ID = 'space-voyages'
 SDK_COMMIT = '77eb8339821ed5ad9ee2fabf0d81b83b970126b4'
+SDK_API = '1.42'
+STOCK_HOOKS = frozenset(('rac1.ship.travel_to', 'rac1.ship.init_transition', 'rac1.save.request_autosave'))
+SDK_METADATA = {'repository': 'https://github.com/OpenRAC/OpenRAC', 'commit': SDK_COMMIT, 'interface': SDK_API}
+VALIDATION_SCOPE = 'Stock manifest and code-only archive audit; no runtime or gameplay verification.'
 MOD_ROOT = Path(__file__).resolve().parents[1]
 DLL = 'lib/windows-x86_64/space_voyages.dll'
 HELPER = 'tools/windows-x86_64/space-voyages-assets.exe'
@@ -37,28 +41,27 @@ SUMS = 'SHA256SUMS'
 STAMP = (2026, 1, 1, 0, 0, 0)
 FORBIDDEN_SUFFIXES = {'.bin', '.rgba', '.png', '.glb', '.gltf', '.wav', '.pcm', '.vag', '.iso', '.chd', '.dmp',
                       '.sav', '.srm', '.ps2', '.mcd', '.moddata', '.pdb', '.obj', '.lib', '.a', '.pyc', '.zip'}
-TEXT_SUFFIXES = {'.md', '.txt', '.py', '.cpp', '.hpp', '.h', '.c', '.inc', '.json', '.tsv', '.yml', '.lock', '.patch'}
+TEXT_SUFFIXES = {'.md', '.txt', '.py', '.cpp', '.hpp', '.h', '.c', '.inc', '.json', '.tsv', '.yml', '.lock'}
 FORBIDDEN_PARTS = {'.git', '.qa', '__pycache__', 'engine', 'support', 'native-levels', 'local-assets',
-                   'native-assets', 'saves', 'cards', 'memcard'}
-FORBIDDEN_NAMES = {'cache-ready.txt', 'cache-inventory.sha256', 'asset-manifest.json', 'inventory.json', 'provenance.json'}
+                   'native-assets', 'saves', 'cards', 'memcard', 'official-client', 'client-bridge-tests'}
+FORBIDDEN_NAMES = {'cache-ready.txt', 'cache-inventory.sha256', 'asset-manifest.json', 'inventory.json', 'provenance.json',
+                   'native-ready.txt', 'native-inventory.sha256', 'space-scene.patch', 'prepare_client.py',
+                   'check_manifest_compat.py', 'test_manifest_compat.py'}
 DOCS = ('README.md', 'LICENSE', 'CHANGELOG.md', 'sdk.lock', 'docs/QUICKSTART.md', 'docs/OFFICIAL_SDK.md',
         'docs/ASSET_PREPARATION.md', 'docs/SDK42.md', 'docs/SHIP_PROVIDERS.md', 'docs/API.md',
         'docs/CUSTOM_DESTINATIONS.md', 'docs/VELDIN_GARAGE.md', 'docs/ASSETS.md', 'docs/AUDIO.md',
-        'docs/VALIDATION.md', 'docs/validation/sdk42-2026-12-03.json', 'docs/validation/official-sdk-2026-11-22.json')
+        'docs/VALIDATION.md', 'docs/validation/stock-sdk42.json', 'docs/validation/sdk42-2026-12-03.json',
+        'docs/validation/official-sdk-2026-11-22.json')
 HEADERS = tuple('include/' + n for n in ('space_voyages_api.h', 'space_voyages_bridge.h', 'space_voyages_ships.h',
                                         'openrac_veldin_campaign_v1.h', 'openrac_veldin_campaign_v2.h', 'openrac_veldin_garage_v1.h'))
 EXAMPLES = tuple('examples/ship-provider/' + n for n in ('CMakeLists.txt', 'LICENSE', 'openrac-mod.json', 'provider.c', 'README.md'))
 TOOLS = tuple('tools/' + n for n in (
     'asset_formats.py', 'asteroid_assets.py', 'audio_assets.py', 'batch_assets.py', 'build_assets.py',
     'flight_effects_assets.py', 'station_assets.py', 'weapon_assets.py', 'verify_assets.py', 'prepare_assets.py',
-    'freeze_assets.py', 'vendor_openrac.py', 'package_release.py', 'check_manifest_compat.py', 'test_manifest_compat.py', 'requirements-assets-build.txt',
+    'freeze_assets.py', 'vendor_openrac.py', 'package_release.py', 'native_sdk_assets.py', 'test_native_sdk_assets.py', 'requirements-assets-build.txt',
     'audio_bake/CMakeLists.txt', 'audio_bake/main.cpp', 'test_asset_formats.py', 'test_asteroid_assets.py',
     'test_audio_assets.py', 'test_audio_distance_assets.py', 'test_batch_assets.py', 'test_flight_effects_assets.py',
-    'test_prepare_assets.py', 'test_region_assets.py', 'test_station_assets.py', 'test_weapon_assets.py', 'test_package_release.py',
-    'official-client/.gitattributes', 'official-client/README.md', 'official-client/source.json',
-    'official-client/prepare_client.py', 'official-client/space-scene.patch',
-    'client-bridge-tests/CMakeLists.txt', 'client-bridge-tests/lease_test.cpp',
-    'client-bridge-tests/pacing_test.cpp', 'client-bridge-tests/pcm_test.cpp'))
+    'test_prepare_assets.py', 'test_region_assets.py', 'test_station_assets.py', 'test_weapon_assets.py', 'test_package_release.py'))
 SRC_NAMES = '''
 asset_inventory.cpp asset_inventory.hpp asset_preparation.cpp asset_preparation.hpp assets.cpp assets.hpp
 asteroid_contacts.cpp asteroid_contacts.hpp asteroid_field.cpp asteroid_field.hpp asteroid_hit_flash.hpp
@@ -67,7 +70,9 @@ catalog.cpp catalog.hpp client_api.hpp control_labels.hpp control_text.hpp desti
 destination_gateway.cpp destination_gateway.hpp destination_route.hpp diagnostic_pilot.hpp diagnostic_scene_control.hpp
 disc_binding.hpp flight.cpp flight.hpp flight_presentation.hpp garage_bridge.cpp garage_bridge.hpp
 garage_destination_adapter.hpp garage_provider.hpp gl_api.hpp health_meter.hpp hud_text.hpp input_adapter.hpp math.hpp
-mod.cpp native_ship_menus.hpp projectile_renderer.cpp projectile_renderer.hpp registered_destination.hpp
+mod.cpp native_ship_menus.hpp official_assets.cpp official_assets.hpp official_audio.cpp official_audio.hpp
+official_renderer.cpp official_renderer.hpp official_travel.cpp official_travel.hpp
+projectile_renderer.cpp projectile_renderer.hpp registered_destination.hpp
 render_math.hpp renderer.cpp renderer.hpp reticle.hpp scene_audio.cpp scene_audio.hpp scene_audio_sdk.hpp sdk_services.hpp
 ship_damage.cpp ship_damage.hpp ship_effects.cpp ship_effects.hpp ship_identity.hpp ship_pause.hpp ship_preference.hpp
 ship_registry.cpp ship_registry.hpp space_combat.cpp space_combat.hpp travel_policy.hpp voyage.cpp voyage.hpp waypoint.hpp
@@ -78,6 +83,7 @@ asteroid_renderer_test.cpp asteroid_voyage_test.cpp audio_assets_test.cpp boardi
 campaign_progress_v2_test.cpp client_fixture.hpp control_text_test.cpp destination_client_test.cpp destination_gateway_test.cpp
 destination_route_test.cpp diagnostic_pilot_test.cpp diagnostic_scene_control_test.cpp disc_binding_test.cpp effect_assets_test.cpp
 flight_test.cpp garage_bridge_test.cpp garage_provider_fixture.c health_meter_test.cpp input_adapter_test.cpp native_ship_menus_test.cpp
+official_audio_test.cpp official_renderer_test.cpp official_travel_test.cpp
 presentation_test.cpp projectile_renderer_test.cpp render_math_test.cpp renderer_test.cpp reticle_test.cpp scene_audio_sdk_test.cpp
 scene_audio_test.cpp sdk_bridge_test.cpp sdk_services_test.cpp session_audio_test.cpp session_destination_test.cpp session_test.cpp
 ship_damage_test.cpp ship_effects_test.cpp ship_identity_test.cpp ship_preference_test.cpp ship_provider_session.inc ship_registry_test.cpp space_combat_test.cpp
@@ -268,10 +274,6 @@ def include_closure(entries):
             target = include.decode('utf-8')
             if target.startswith('openrac/'):
                 continue  # explicit external build dependency: the pinned official SDK
-            if name.startswith('tools/client-bridge-tests/') and target in (
-                    'mod_transient.h', 'check.h', 'game/common/frontend/transient_pacing.h',
-                    'audio/transient_pcm.h', 'tests/check.h'):
-                continue  # explicitly pinned patched-client source, named by this test CMake project
             search = (str(PurePosixPath(name).parent), *roots)
             candidates = [posixpath.normpath(posixpath.join(folder, target)) for folder in search]
             if not any(candidate in entries for candidate in candidates):
@@ -309,6 +311,21 @@ def markdown_links(entries, documents=None):
     return count
 
 
+def stock_manifest(manifest, kind):
+    """Certify only the reviewed stock manifest, never gameplay compatibility."""
+    if (manifest.get('format'), manifest.get('id'), manifest.get('version'), manifest.get('api')) != (
+            2, MOD_ID, VERSION, SDK_API):
+        raise ValueError(f'Expected the reviewed Space Voyages {VERSION} stock-API {SDK_API} manifest')
+    hooks = manifest.get('hooks')
+    if not isinstance(hooks, list) or not all(isinstance(hook, str) for hook in hooks) or len(hooks) != len(STOCK_HOOKS) or set(hooks) != STOCK_HOOKS:
+        raise ValueError('Stock manifest must declare exactly the three reviewed official named hooks')
+    if manifest.get('games') != {'rac1': ['pal']} or 'vulkan_queue' in manifest or 'assets' in manifest:
+        raise ValueError('Expected the stock R&C1 PAL manifest without private Vulkan transport or bundled assets')
+    if kind == 'runtime' and manifest.get('plugin') != {'windows-x86_64': DLL}:
+        raise ValueError('Expected the standalone Windows DLL manifest without bundled assets')
+    return {'api': SDK_API, 'hooks': sorted(STOCK_HOOKS)}
+
+
 def audit_entries(entries, kind):
     allowed_binaries = {DLL, HELPER} if kind == 'runtime' else set()
     for name, raw in entries.items():
@@ -330,9 +347,10 @@ def audit_entries(entries, kind):
     binaries = {name for name in entries if PurePosixPath(name).suffix.lower() in ('.dll', '.exe')}
     if binaries != allowed_binaries:
         raise ValueError('Release binary set is incomplete')
+    manifest = stock_manifest(json.loads(entries['openrac-mod.json']), kind)
     return {'files': len(entries), 'bytes': sum(map(len, entries.values())),
             'extensions': dict(sorted(Counter(PurePosixPath(name).suffix.lower() or '[none]' for name in entries).items())),
-            'binaries': sorted(binaries), 'game_asset_files': 0,
+            'binaries': sorted(binaries), 'game_asset_files': 0, 'stock_manifest': manifest,
             'quoted_include_references': include_closure(entries), 'readme_local_links': readme_links(entries),
             'guide_local_links': markdown_links(entries)}
 
@@ -340,7 +358,7 @@ def audit_entries(entries, kind):
 def with_audit(entries, kind, helper_info=None):
     result = audit_entries(entries, kind)
     report = {'schema': 1, 'id': MOD_ID, 'version': VERSION, 'kind': kind,
-              'sdk': {'repository': 'https://github.com/OpenRAC/OpenRAC', 'commit': SDK_COMMIT, 'interface': '1.42'},
+              'sdk': SDK_METADATA, 'validation_scope': VALIDATION_SCOPE,
               'game_assets_included': False, 'content_audit': result, 'files': inventory(entries)}
     if helper_info:
         report['helper'] = helper_info
@@ -372,6 +390,8 @@ def verify_archive(path):
     kind = report.get('kind')
     if kind not in ('runtime', 'source') or report.get('version') != VERSION or report.get('id') != MOD_ID:
         raise ValueError('Unsupported release audit')
+    if report.get('sdk') != SDK_METADATA or report.get('validation_scope') != VALIDATION_SCOPE or report.get('game_assets_included') is not False:
+        raise ValueError('Release audit must name the exact stock SDK pin and manifest-only validation scope')
     if entries[SUMS] != checksums({n: r for n, r in entries.items() if n != SUMS}):
         raise ValueError('Archive SHA-256 inventory differs')
     payloads = {n: r for n, r in entries.items() if n not in (SUMS, AUDIT)}
@@ -391,10 +411,8 @@ def package(build_package, helper_dir, out, mod_root=MOD_ROOT, expected_helper_s
         raise ValueError('Release output must be a NEW directory')
     manifest_raw = read_file(build_package, 'openrac-mod.json')
     manifest = json.loads(manifest_raw)
-    if (manifest.get('id'), manifest.get('version'), manifest.get('api')) != (MOD_ID, VERSION, '1.20'):
-        raise ValueError('Expected the reviewed Space Voyages 0.9.0-preview.1 public-API build')
-    if manifest.get('plugin') != {'windows-x86_64': DLL} or 'assets' in manifest:
-        raise ValueError('Expected the standalone Windows DLL manifest without bundled assets')
+    stock_manifest(manifest, 'runtime')
+    stock_manifest(json.loads(read_file(mod_root, 'openrac-mod.json')), 'source')
     common = {name: read_file(mod_root, name) for name in DOCS + HEADERS + EXAMPLES + TOOLS}
     vendor = vendor_entries(mod_root)
     common.update(vendor)
@@ -413,7 +431,7 @@ def package(build_package, helper_dir, out, mod_root=MOD_ROOT, expected_helper_s
         write_zip(stage / source_name, source)
         artifacts = {name: verify_archive(stage / name) for name in (runtime_name, source_name)}
         external = {'schema': 1, 'id': MOD_ID, 'version': VERSION, 'sdk_commit': SDK_COMMIT,
-                    'game_assets_included': False, 'helper': helper_info, 'artifacts': artifacts}
+                    'validation_scope': VALIDATION_SCOPE, 'game_assets_included': False, 'helper': helper_info, 'artifacts': artifacts}
         (stage / 'release-audit.json').write_bytes(encoded(external))
         (stage / SUMS).write_bytes(checksums({p.name: p.read_bytes() for p in stage.iterdir() if p.is_file()}))
         if out.exists():

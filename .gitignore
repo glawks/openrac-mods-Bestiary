@@ -1,5 +1,6 @@
 .sdk/
 /.qa/
+/space-voyages/assets/
 build*/
 dist/
 .vs/

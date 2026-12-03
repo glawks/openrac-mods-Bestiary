@@ -9,5 +9,7 @@ namespace spacevoyages {
 // path aliases or writes are accepted. SceneAssets::read still validates the
 // manifest references and runtime formats after this integrity check.
 // Unsupported hashing platforms and every malformed/incomplete cache fail closed.
-bool verify_asset_inventory(const std::filesystem::path& root) noexcept;
+enum class AssetInventoryKind { Canonical, NativeSdk42 };
+bool verify_asset_inventory(const std::filesystem::path& root,
+                            AssetInventoryKind kind=AssetInventoryKind::Canonical) noexcept;
 }

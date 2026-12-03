@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.0-preview.2 — 2026-12-03
+
+### Changed
+
+- Target the official public SDK 1.42 on Windows x64 / PAL Europe v2.00.
+  The stock build uses the original ship travel/takeoff hooks and official
+  camera, props and overlay APIs without a private bridge or replacement client.
+- Play sound effects through official engine sound handles and Gemlik music
+  through the native PAL music stream, retaining game and master volume settings.
+- Prepare two private local caches: canonical resources in the per-mod data
+  folder, then plugin-local GLB/WAV resources for official file-loading APIs.
+  Both are checked before reuse; no extracted game assets enter the package.
+- Update the IT/EN installation guide and stock SDK build instructions.
+  The ship-provider interface remains available; travel API v1 is unchanged.
+
+### Scope
+
+- The stock PAL client completed Kerwan to Novalis with first-run preparation,
+  the original galaxy map, the ship menu and a custom ship provider. The
+  validation receipt identifies each tested build.
+- NTSC-U canonical extraction remains separate from this PAL gameplay target.
+  Original/Garage requires its own compatible provider and validated resources.
+- The historical `space-voyages-v0.8.0` release remains unchanged.
+
 ## 0.9.0-preview.1 — 2026-12-03
 
 ### Added

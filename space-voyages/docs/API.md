@@ -1,4 +1,4 @@
-# Public APIs — 0.9.0-preview.1
+# Public APIs — 0.9.0-preview.2
 
 Space Voyages exposes two separate MIT-licensed C interfaces. The existing
 travel v1 layout, phase values and exported query remain unchanged.
@@ -32,9 +32,11 @@ do not register pointers that might be freed by a later load failure.
 Register ships after successful loading; unsubscribe/remove successfully
 before any hot unload. SDK 1.42 performs normal mod unload at process shutdown.
 
-Official mod-service discovery does not supply the private scene/audio
-transport. The client requirement in [OFFICIAL_SDK.md](OFFICIAL_SDK.md)
-still applies to both interfaces.
+The stock preview requires official public interface 1.42 and PAL Europe
+v2.00, as described in [OFFICIAL_SDK.md](OFFICIAL_SDK.md). Both interfaces use
+the normal stock-client mod; neither requires a private scene/audio bridge.
+Older-host export fallbacks describe consumer compatibility and historical
+builds, not permission to load the stock mod on an API older than 1.42.
 
 ## Travel state and events — unchanged v1
 

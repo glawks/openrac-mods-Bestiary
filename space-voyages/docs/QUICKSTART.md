@@ -1,121 +1,166 @@
-# Quick start / Guida rapida
+# Guida rapida / Quick start
 
-Space Voyages **0.9.0-preview.1**, Windows x64.
+**Space Voyages 0.9.0-preview.2 · Windows x64 · official public SDK 1.42**
 
-## English
+[Italiano](#italiano) · [English](#english) · [Comandi / Controls](#comandi--controls)
 
-**Use a separate compatible OpenRAC profile.** This preview requires the private
-Space Voyages scene/audio bridge: an unmodified official client, including
-SDK 1.42, cannot run it. Follow [the pinned client guide](OFFICIAL_SDK.md).
-Keep the prior executable, mod, configuration and saves together for rollback.
-The mod supplies no client or game files.
-
-The preview manifest enables **PAL v2.00** (`SCES_509.16`, SCES-50916).
-**NTSC-U v1.00** (`SCUS_971.99`, SCUS-97199) has extraction and source binding
-support; it is not enabled by this PAL preview or certified by host tests.
-PAL v1 and Japanese revisions are outside this release's profiles.
-
-1. Import your supported owned disc through OpenRAC's normal game setup.
-2. In that game's **Mods → Add a mod**, install the complete
-   `space-voyages-0.9.0-preview.1-windows-x86_64.zip`. Enable the mod and the
-   game's Mods switch. Keep the whole package, not just its DLL.
-3. Leave **Scene assets folder / Cartella risorse** (`assets_directory`) empty.
-   Launch the compatible client from this profile. First-run local preparation
-   may take several minutes; the packaged extractor requires no Python install.
-4. Load your campaign and board an acquired ship. Cross confirms departure;
-   Triangle disembarks. Eligible trips enter freeflight after takeoff;
-   mandatory story trips retain native travel.
-
-The helper reads your ISO/native exports without rewriting them. Completed
-regional resources are reused from the host's per-mod data folder under
-`scene-assets/native-assets-v1-pal` (or a new retry folder). Read progress/errors
-in `scene-assets/prepare-pal.log`. The NTSC preparation profile uses `ntsc`
-suffixes. On older clients keep the normal profile `--data` argument: it is the
-fallback when the public game-data-directory service is unavailable. Keep the
-source game data separate from generated output and keep the cache private.
-
-If the scene bridge/hooks are missing, use the matching patched client.
-If the extractor is missing, reinstall the complete archive. If preparation
-fails, check the regional log and disc/data-directory selection; do not rename
-another disc revision. Clear an obsolete `assets_directory` override for
-automatic setup. The launcher reports disabled/rejected mods; failed loading
-leaves native travel in place.
+[Download the complete Windows ZIP](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.2).
+The preview was tested from Kerwan to Novalis on the official PAL client.
+See the [validation record](VALIDATION.md) for the exact tested builds.
 
 ## Italiano
 
-**Usa un profilo OpenRAC compatibile e separato.** Serve il bridge privato
-scena/audio di Space Voyages: il client ufficiale senza patch, anche con
-SDK 1.42, non può eseguire il volo. Segui [la guida del client](OFFICIAL_SDK.md).
-Conserva insieme client, mod, configurazione e salvataggi precedenti per tornare
-indietro. La mod non distribuisce il client o file del gioco.
+### Prima di iniziare
 
-Questa preview abilita **PAL v2.00** (`SCES_509.16`, SCES-50916).
-**NTSC-U v1.00** (`SCUS_971.99`, SCUS-97199) dispone di estrazione e adattatore
-sorgente, ma non è abilitato dalla preview PAL né certificato dai test host.
-PAL v1 e versioni giapponesi non rientrano nei profili di questa release.
+Usa OpenRAC ufficiale per Windows x64 con **interfaccia mod pubblica 1.42** e
+il tuo disco **PAL Europa v2.00** (`SCES_509.16`, SCES-50916), importato con
+la normale preparazione del gioco. Non servono bridge, patch al client o un
+eseguibile OpenRAC modificato. La mod non include il gioco né le sue risorse.
 
-1. Importa il disco supportato di tua proprietà con la normale preparazione
-   del gioco in OpenRAC.
-2. In **Mods → Add a mod** installa tutto il pacchetto
-   `space-voyages-0.9.0-preview.1-windows-x86_64.zip`. Attiva la mod e
+La cartella della mod installata e la sua cartella dati devono essere scrivibili.
+Mantieni disponibile l'ISO importata: il solo eseguibile estratto non basta.
+Conserva i tuoi salvataggi prima di provare una preview.
+
+### Installazione e primo volo
+
+1. In **Mods → Add a mod** importa il pacchetto completo
+   `space-voyages-0.9.0-preview.2-windows-x86_64.zip`. Attiva Space Voyages e
    l'interruttore Mods del gioco. Non copiare soltanto la DLL.
-3. Lascia vuota **Scene assets folder / Cartella risorse** (`assets_directory`).
-   Avvia il client compatibile dallo stesso profilo. La prima preparazione
-   locale può richiedere diversi minuti; non serve installare Python.
-4. Carica la campagna e sali su una nave ottenuta. Croce conferma la partenza,
-   Triangolo fa scendere. Dopo un decollo idoneo inizia il volo libero;
-   le partenze narrative obbligatorie restano originali.
+2. Lascia vuota **Scene assets folder / Cartella risorse** (`assets_directory`).
+   Avvia il gioco normalmente dallo stesso profilo OpenRAC.
+3. Attendi la preparazione locale iniziale: può richiedere diversi minuti.
+   L'estrattore incluso non richiede Python o un editor separato.
+4. Carica una campagna e sali su una nave già ottenuta. Croce conferma la
+   partenza; Triangolo fa scendere. Dopo un decollo idoneo inizia il volo libero;
+   le partenze narrative obbligatorie mantengono il viaggio originale.
+5. Avvicinati a una meta sbloccata e premi Triangolo quando compare il prompt
+   di atterraggio. Le coordinate della campagna restano necessarie.
 
-L'estrattore legge ISO/livelli senza riscriverli. La cache completata viene
-riutilizzata dalla cartella dati della mod sotto
-`scene-assets/native-assets-v1-pal`, o da una nuova cartella di tentativo.
-Il log è `scene-assets/prepare-pal.log`; la preparazione NTSC usa `ntsc`.
-Sui client precedenti conserva il normale argomento `--data` del profilo,
-usato quando manca il servizio pubblico per trovare i dati. Mantieni separati
-dati sorgente e output generato; la cache derivata dal gioco rimane privata.
+### Risorse locali e problemi comuni
 
-Se mancano bridge/hook usa il client con la patch corretta. Se manca
-l'estrattore reinstalla tutto il pacchetto. Per errori di preparazione leggi il
-log e controlla disco/cartella dati, senza rinominare altre revisioni. Svuota
-un vecchio `assets_directory` per la modalità automatica. Il launcher indica
-perché una mod non viene caricata; in caso di rifiuto resta il viaggio nativo.
+L'estrattore legge il disco senza modificarlo e crea **due cache**: i dati
+canonici nella cartella dati della mod e i modelli/audio per le API ufficiali
+nella cartella della mod installata. Entrambe restano sul tuo PC e vengono
+riutilizzate. La [struttura condivisa](#cartelle--folders) mostra percorsi e log;
+[ASSET_PREPARATION.md](ASSET_PREPARATION.md) spiega i dettagli.
 
-## Package layout / Struttura del pacchetto
+| Problema | Cosa controllare |
+| --- | --- |
+| Mod rifiutata dal launcher | Interfaccia pubblica 1.42, Windows x64 e profilo PAL v2.00 |
+| Estrattore mancante | Reinstalla tutto il pacchetto, mantenendo la struttura delle cartelle |
+| Preparazione del disco fallita | Leggi `prepare-pal.log`; verifica ISO e cartella dati del profilo |
+| Preparazione delle risorse native fallita | Leggi `prepare-native.log`; verifica spazio libero e scrittura nella mod installata |
+| Vecchia cartella risorse configurata | Svuota `assets_directory` per tornare alla preparazione automatica |
+| Cache danneggiata | La mod prova una nuova cartella `-retry-N`; controlla i log se gli slot disponibili sono esauriti |
 
-The complete folder is installed in the selected game's data directory.
-La cartella completa viene installata nei dati del gioco del profilo scelto:
+Non rinominare un disco di un'altra revisione per farlo sembrare compatibile.
+NTSC-U dispone di un profilo di estrazione, ma non è abilitato per il volo in
+questa preview PAL. PAL v1 e versioni giapponesi non sono supportate.
+
+## English
+
+### Before starting
+
+Use official OpenRAC for Windows x64 with **public mod interface 1.42** and
+your own **PAL Europe v2.00** disc (`SCES_509.16`, SCES-50916), imported through
+the normal game setup. No bridge, client patch or replacement OpenRAC executable
+is needed. The mod includes neither the game nor its resources.
+
+The installed mod folder and its mod data folder must be writable. Keep the
+imported ISO available: an extracted boot executable alone is insufficient.
+Keep a copy of your saves before trying a preview.
+
+### Install and take off
+
+1. Import the complete `space-voyages-0.9.0-preview.2-windows-x86_64.zip`
+   through **Mods → Add a mod**. Enable Space Voyages and the game's Mods switch.
+   Keep the whole package rather than copying only its DLL.
+2. Leave **Scene assets folder / Cartella risorse** (`assets_directory`) empty.
+   Start the game normally from the same OpenRAC profile.
+3. Allow several minutes for first-run local preparation. The bundled extractor
+   requires no Python installation or separate editor.
+4. Load a campaign and board an acquired ship. Cross confirms departure;
+   Triangle disembarks. Eligible trips enter freeflight after the original
+   takeoff; mandatory story trips retain native travel.
+5. Approach an unlocked destination and press Triangle when its landing prompt
+   appears. Campaign coordinates remain required.
+
+### Local resources and troubleshooting
+
+The extractor reads your disc without changing it and creates **two caches**:
+canonical resources in the mod data directory, then models/audio for official
+APIs under the installed mod folder. Both stay on your PC and are reused.
+The [folder layout](#cartelle--folders) identifies the caches and logs;
+[ASSET_PREPARATION.md](ASSET_PREPARATION.md) explains preparation and verification.
+
+| Problem | Check |
+| --- | --- |
+| Launcher rejects the mod | Public interface 1.42, Windows x64 and a PAL v2.00 profile |
+| Extractor missing | Reinstall the complete archive with its folder layout intact |
+| Disc preparation failed | Read `prepare-pal.log`; check the profile's ISO and game data directory |
+| Native resource preparation failed | Read `prepare-native.log`; check free space and write access to the installed mod folder |
+| Old configured resource path | Clear `assets_directory` to restore automatic preparation |
+| Damaged cache | The mod tries a fresh `-retry-N` sibling; read the logs if all retry slots are occupied |
+
+Do not rename a different disc revision to make it appear compatible. NTSC-U
+has an extraction profile, but its gameplay is not enabled by this PAL preview.
+PAL v1 and Japanese revisions are unsupported.
+
+## Cartelle / Folders
+
+Install the complete package in the selected game's plugin directory.
+Installa il pacchetto completo nella cartella plugin del gioco selezionato:
 
 ```text
 <game-data>/plugins/space-voyages/
   openrac-mod.json
   lib/windows-x86_64/space_voyages.dll
   tools/windows-x86_64/space-voyages-assets.exe
+  tools/windows-x86_64/LICENSES/...
+  assets/native-sdk42-v1-pal/...       # generated locally / generata localmente
+
+<mod-data>/scene-assets/
+  native-assets-v1-pal/...            # generated locally / generata localmente
+  prepare-pal.log
+  prepare-native.log
 ```
 
-Keep this layout for manual installation. The launcher's `plugins.json` owns
-order, enable state and settings. Mantieni questa struttura anche per
-l'installazione manuale; `plugins.json` conserva ordine, attivazione e opzioni.
+`<mod-data>` is the host-provided data directory for Space Voyages, distinct
+from the installed plugin folder. Generated cache folders may have `-retry-N`
+suffixes. Neither cache is shipped in the archive. Keep source game data and
+generated output separate. The launcher owns enable state, order and settings
+in `plugins.json`; no custom launch script or `--levels` replacement is needed.
 
-## Controls / Comandi
+`<mod-data>` indica la cartella dati assegnata dall'host a Space Voyages, distinta
+dalla mod installata. Le cache possono avere il suffisso `-retry-N` e non sono
+incluse nell'archivio. Mantieni separati dati sorgente e output generato.
+Il launcher gestisce attivazione, ordine e impostazioni in `plugins.json`;
+non serve uno script di avvio o sostituire `--levels`.
 
-| Button / Tasto | Action / Azione |
+## Comandi / Controls
+
+| Tasto / Button | Azione / Action |
 | --- | --- |
-| Left stick / D-pad — stick / croce direzionale | Steer; pull back to climb / Pilota; tira indietro per salire |
-| Cross / Croce | Boost / Turbo |
-| Square / Quadrato, L1 | Laser on Qwark's Shuttle / Blarg Fighter — Navetta di Qwark / Caccia Blarg |
-| Triangle / Triangolo | Land at an unlocked prompt / Atterra al prompt della meta sbloccata |
-| Select | Original map; set/clear waypoint / Mappa originale; imposta/togli rotta |
-| Start | Ship/pause menu; Up/Down + Cross selects, Triangle/Start resumes / Menu navi; Su/Giù + Croce sceglie, Triangolo/Start riprende |
+| Stick sinistro / croce direzionale — Left stick / D-pad | Pilota; tira indietro per salire / Steer; pull back to climb |
+| Croce / Cross | Turbo / Boost |
+| Quadrato / Square, L1 | Laser di Navetta di Qwark e Caccia Blarg / Lasers on Qwark's Shuttle and Blarg Fighter |
+| Triangolo / Triangle | Atterra al prompt della meta sbloccata / Land at an unlocked destination prompt |
+| Select | Mappa originale; imposta/togli rotta / Original map; set/clear waypoint |
+| Start | Menu navi/pausa; Su/Giù + Croce sceglie, Triangolo/Start riprende / Ship/pause menu; Up/Down + Cross selects, Triangle/Start resumes |
 
-## Extra ships / Navi aggiuntive
+**Comando verticale diretto / Direct pitch** reverses the default pitch direction:
+push up to climb. Asteroids, contacts, damage, thruster flames and ship lasers
+have separate settings. Original Music/Effects and OpenRAC master volume apply.
 
-The default cache contains three canonical ships. Garage/Original needs its own
-provider and validated resources. Build/install [the scout example](../examples/ship-provider)
-as a second mod and choose **Authored Scout / Esploratore** while Green is owned.
-Its authored hull/two hardpoints render in flight; native landing keeps Green.
+## Navi aggiuntive / Extra ships
 
-La cache iniziale comprende tre navi canoniche. Garage/Original richiede
-provider e risorse proprie. Compila/installa [l'esempio scout](../examples/ship-provider)
-come seconda mod e scegli **Esploratore / Authored Scout** quando Green è
-disponibile. Il modello e i due propulsori appaiono in volo; l'atterraggio resta
-quello di Green. [SHIP_PROVIDERS.md](SHIP_PROVIDERS.md) descrive API e limiti.
+La preparazione iniziale include tre navi canoniche. Original/Garage richiede
+provider e risorse proprie. L'[esempio C99](../examples/ship-provider) aggiunge
+**Esploratore / Authored Scout** quando Green è già disponibile: modello e
+propulsori sono personalizzati in volo; l'atterraggio usa la nave canonica.
+
+Initial preparation includes three canonical ships. Original/Garage needs its
+own provider and resources. The [C99 example](../examples/ship-provider) adds
+**Authored Scout / Esploratore** while Green is owned: its hull and hardpoints
+are authored flight visuals; native landing uses the canonical ship.
+See [SHIP_PROVIDERS.md](SHIP_PROVIDERS.md) for the ABI and limits.

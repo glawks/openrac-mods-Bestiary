@@ -23,8 +23,10 @@ Install the SDK-generated `build/scout/package/space_voyages_scout` folder
 alongside Space Voyages in the normal mod location. Build with SDK1.42; the
 example targets public SDK1.20 and uses the SDK1.42 service registry when
 available, with an existing-library export fallback on older hosts. It also
-needs the same working Space Voyages scene transport
-and locally prepared scene assets as the base mod. Board an owned Green ship,
+needs Space Voyages and its locally prepared resources. The stock preview uses
+official public SDK 1.42 on PAL Europe v2.00, without a private bridge or patched
+client; the consumer's older-host fallback does not lower that requirement.
+Board an owned Green ship,
 enter freeflight, open the normal ship menu, and choose **Authored Scout** /
 **Esploratore**. It is an additive menu option; the canonical entries remain.
 This example has a separate strict C99 build check. Its gameplay appearance

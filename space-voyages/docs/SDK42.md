@@ -1,73 +1,87 @@
-# Optional public SDK services
+# Official SDK 1.42 integration
 
-Space Voyages keeps the public API 1.20 baseline. Building with SDK 1.42
-enables these optional calls only when the running host reports major 1,
-the required minor and a long enough table, and the function pointers exist.
-The former private SDK 1.17 is a separate build: its tail is never inspected
-as a public capability. Existing labels, hook chaining and save data retain
-their earlier fallback behavior.
+The **0.9.0-preview.2 stock-client build requires public API 1.42**.
+It uses official ship hooks, camera, props, overlays and sound playback.
+There is no private bridge requirement. Historical API 1.20/1.31 builds and
+private SDK 1.17 builds are separate targets with different runtime contracts.
 
-| Interface | Requirement | Fallback |
+## Runtime capabilities
+
+The stock manifest declares `rac1.ship.travel_to` and
+`rac1.ship.init_transition` for native departure/landing integration, plus
+`rac1.save.request_autosave` for normal preference persistence. Public
+presentation capabilities are checked before use. The PAL resident bindings
+are specific to PAL Europe v2.00; an available public SDK does not make an
+unsupported disc revision compatible.
+
+The shared optional-service facade checks public major/minor, reported table
+size and the function pointer before every optional API read. Short tables are
+copied into a zero-initialized local facade. Older-host tests remain useful for
+these guard paths; they do not lower the stock mod's API 1.42 requirement.
+
+| Interface | Public capability | Guard/failure behavior |
 | --- | --- | --- |
-| `language(native_fallback)` | 1.35 `game_language` | The caller's existing disc-language result |
+| `language(native_fallback)` | 1.35 `game_language` | Existing disc-language fallback |
 | `game_data_dir(game, out, capacity)` | 1.33 `game_data_dir` | Empty output and the SDK error code |
 | `mod_services_supported()` | 1.42 service callbacks and lookup | `false` |
 | `on_mods_loaded(fn, user)` | 1.42, during mod load | SDK error code |
 | `provide_service(name, version, static_table, table_size)` | 1.42, during mod load | SDK error code |
 | `find_service(name, min_version, min_table_size)` | 1.42 | Empty `ModService` |
 
-The language adapter maps official `it` to Italian. Other supported official
-codes (`en`, `fr`, `de`, `es`, `ja`) use the existing English mod text. A
-missing call or malformed response uses the supplied fallback. No additional
-translation or native game-language override is introduced.
+Official `it` selects Italian text; `en`, `fr`, `de`, `es` and `ja` use the
+existing English mod text. Missing/malformed results use the native fallback.
+The mod does not override the game's language.
 
-Game paths are UTF-8 and read-only. The manifest declares `reads_games` for
-the games the mod reads; the running game is always allowed by the host.
+## Local data paths
+
+Game paths are UTF-8 and read-only. The manifest declares `reads_games: ["rac1"]`.
 The caller supplies the path buffer. Positive results are accepted only when
-the full reported path fits and the first zero terminator is at that length.
-Failures clear the first output byte, so a partial path cannot be reused.
+the reported path fits and its first zero terminator is at that length.
+Failures clear the first output byte, preventing reuse of a partial path.
 The host distinguishes missing game data (`0`), unavailable/short buffers
-(`OPENRAC_HOOK_UNKNOWN`) and undeclared cross-game reads
-(`OPENRAC_HOOK_REFUSED`). Asset preparation owns any older-client fallback.
+(`OPENRAC_HOOK_UNKNOWN`) and undeclared cross-game reads (`OPENRAC_HOOK_REFUSED`).
+
+The stock backend keeps canonical data in the host's per-mod directory and
+converts it into GLB/WAV resources under the installed plugin. Public prop and
+sound file APIs use plugin-relative paths; a canonical cache alone is not the
+stock runtime representation. Both caches are local-only. See
+[ASSET_PREPARATION.md](ASSET_PREPARATION.md) for their contracts.
 
 ## Service lifetime and load ordering
 
 Register provider tables and the `on_mods_loaded` callback inside
-`openrac_mod_load`. Table names start with the mod id and a slash, such as
-`space-voyages/travel`. Tables are plain C structs with `uint32_t size` first.
-Use immutable static table storage: OpenRAC borrows its pointer and does not
-copy it. Callback functions and their `user` context must also remain valid
-until unload. `SdkServices` itself owns none of this storage; destroying a
-temporary facade cannot invalidate a registered table or callback.
+`openrac_mod_load`. Names start with the mod id and a slash:
+`space-voyages/travel` and `space-voyages/ships`. Tables are plain C structs with
+`uint32_t size` first. Use immutable static storage: OpenRAC borrows pointers
+rather than copying tables. Callback functions and `user` context remain valid
+until unload. A temporary `SdkServices` facade owns none of that storage.
 
-Perform discovery in the `on_mods_loaded` callback or later. This includes
-providers loaded after the consumer. That callback runs once before the
-first game tick; registration from it is already too late. Registration
-methods preserve the host's duplicate-name and too-late error codes.
+Discover services in `on_mods_loaded` or later so providers loaded after the
+consumer are visible. The callback runs once before the first game tick;
+registration from it is already too late. Registration preserves duplicate-name
+and too-late error codes.
 
 `find_service` returns borrowed `table`, `provider`, `version` and `table_size`
-metadata. It rejects a failed lookup, an older version, absent provider id,
-short descriptor, null table, short registered table and inconsistent size
-prefix. `table_size` is the provider's validated size prefix, bounded by the
-registered allocation. Pass the complete required prefix size before casting
-or reading provider-specific members. The provider documents callback thread,
-ownership and behavioral semantics; service lookup grants no extra authority.
+metadata. It rejects failed lookup, an older version, absent provider id, short
+descriptor, null table, short registered table and inconsistent size prefix.
+The validated prefix is bounded by the registered allocation. Supply the entire
+required prefix size before casting or reading provider-specific members.
+Provider documentation defines callback thread, ownership and behavior.
 
-## Remaining engine requirement
+The [travel API v1](API.md) is unchanged. The separate
+[ship-provider interface](SHIP_PROVIDERS.md) adds authored flight presentations
+without changing canonical ownership or native landed actors. Exported queries
+remain available alongside SDK service discovery.
 
-Official SDK 1.42 still has no equivalent of the temporary exclusive scene
-and scene-audio transport used by Space Voyages. The separately versioned
-private scene bridge remains mandatory. Using these official services does
-not make the mod work with an unmodified official client. SDK unit tests
-verify host capability behavior; they do not prove gameplay or rendering.
+## Validation scope
 
-## Adapter verification
+The adapter suite covers language fallback, UTF-8 paths, malformed/partial
+output, static table/callback lifetime, discovery after load, duplicate/late
+registration, malformed service metadata, labels, saves and hook chaining.
+Guard-page and older-minor tests check safe facade access, not game compatibility.
+Stock travel, prop/overlay rendering and engine audio have their own host tests.
 
-On 3 December 2026, `space_sdk_services` built and passed in separate Windows
-x64 Release configurations using the private 1.17, public 1.20, public 1.31
-and public 1.42 SDK headers. The 1.42 run additionally exercises older 1.20
-and 1.31 runtime minors despite populated newer function pointers, and real
-guard pages immediately after each available optional API prefix. Tests cover
-language fallback, UTF-8 paths, malformed/partial output, static table and
-callback lifetime, discovery after load, duplicate/late registration, malformed
-service metadata, existing button labels, saves and hook-chain behavior.
+A successful host suite does not establish native takeoff, freeflight, landing,
+saves, visible output, audible playback or performance. Consult
+[VALIDATION.md](VALIDATION.md) and the [build-specific receipts](validation)
+for completed native scenarios before publishing or claiming runtime proof.

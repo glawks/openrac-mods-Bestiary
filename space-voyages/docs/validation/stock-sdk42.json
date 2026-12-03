@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-03",
+  "version": "0.9.0-preview.2",
+  "public_sdk_build_commit": "77eb8339821ed5ad9ee2fabf0d81b83b970126b4",
+  "stock_client": {
+    "program_sha256": "4fad71b94df1e585a09ece3dc63703feb397d42a07c81b27add7bdedc8bbf75f",
+    "source_commit": "cdab152b73ab30cd539160e18478c51629c63979",
+    "public_api": "1.42",
+    "bridge_export": false,
+    "game": "rac1/pal",
+    "disc": "SCES_509.16 v2.00"
+  },
+  "artifacts": {
+    "mod_sha256": "379147c546fea2f3f8e1e6ba16cc46d71c25dcb0ad3c0c1b251ddbc9877bfacc",
+    "helper_sha256": "99d967bc6b40c919e4383bf8195dcb716bafb85d0331e7ca709348f5e5e2b23b"
+  },
+  "first_launch": {
+    "exit": 0,
+    "elapsed_seconds": 305.812,
+    "backend": "vulkan",
+    "origin": "Kerwan",
+    "destination": "Novalis",
+    "native_travel_completed": true,
+    "isolated_no_card": true,
+    "screenshots_reviewed_locally": true,
+    "starting_cache": "Empty canonical and native cache directories; complete mod folder and bundled helper only",
+    "canonical_files": 241,
+    "native_files": 579,
+    "native_mesh_groups": 26,
+    "native_audio_roles": 13,
+    "dll_sha256": "599e7b227efb49c1d2929d4b6424bd97d8e7a3731861b16e51cd7cb18c479064",
+    "proof": "Scripted controller input and synthetic progress in actual PAL client, not a host-only test"
+  },
+  "final_native_run": {
+    "exit": 0,
+    "backend": "vulkan",
+    "origin": "Kerwan",
+    "destination": "Novalis",
+    "native_travel_completed": true,
+    "original_galaxy_map_opened_and_closed": true,
+    "native_ship_menu_resumed": true,
+    "authored_ship_selected": true,
+    "cache": "Previously prepared local resources",
+    "dll_sha256": "379147c546fea2f3f8e1e6ba16cc46d71c25dcb0ad3c0c1b251ddbc9877bfacc",
+    "change_since_first_launch": "Controller report decoding only. Extraction path and packaged helper unchanged."
+  },
+  "native_graphics_probe": {
+    "scope": "Earlier separate authored-geometry experiment on the same stock client",
+    "frozen_ticks": 360,
+    "hero_position_delta": 0,
+    "world_update_count_before": 78,
+    "world_update_count_during": 78,
+    "camera_and_hud_restored": true
+  },
+  "host_tests": {
+    "cpp": "47/47 with locally extracted PAL and NTSC packs",
+    "python": "100 passed, 6 optional/legacy tests skipped",
+    "official_manifest": "Upstream stock package_mod.py checker passed",
+    "provider": "Strict C99 build and ABI guard checks"
+  },
+  "limitations": {
+    "playable_release": "Windows x64, PAL only",
+    "native_scope": "Selected travel scenarios, not every route, frame, renderer or campaign state",
+    "audio": "Native mixer and stream initialization proven; no physical listening certification",
+    "performance": "No new frame-pacing certification",
+    "release_contents": "Authored code, helper runtime and licenses. No game assets, native client, screenshots or saves."
+  }
+}

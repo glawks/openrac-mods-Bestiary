@@ -9,22 +9,28 @@ Skill Points: RetroAchievements brings the achievement set into the native
 Skill Points menu. Cinematic Journeys prevents accidental cutscene skipping. Clank Unleashed adds
 optional independent Clank control and an electrical distance reserve on PAL.
 
-## Space Voyages 0.9.0 preview (separate bridge required)
+## Space Voyages 0.9.0 preview — official SDK 1.42
 
 [Space Voyages](space-voyages/README.md) adds free interplanetary flight,
-asteroids, ship weapons and native Gemlik audio. The [Windows preview](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.1)
-bundles a local resource preparer: game models, textures and audio are derived
-read-only from your own disc and stay on your PC. No game assets or modified
-client are distributed.
+asteroid fields, ship weapons and native Gemlik audio. **0.9.0-preview.2**
+targets Windows x64, official public mod interface **1.42** and **PAL Europe
+v2.00**. It uses the original ship travel hooks and stock camera, props,
+overlays and engine audio. No private bridge or replacement client is required.
 
-**A matching private scene/audio bridge client is still required.** The mod
-uses public SDK1.42 services when available and retains public1.20 fallbacks;
-SDK1.42 alone cannot host the flight scene. PAL is the native gameplay target.
-See the [mini guide IT/EN](space-voyages/docs/QUICKSTART.md),
+The complete mod includes a first-run resource preparer. Models, textures and
+audio are derived read-only from your own disc into two local caches and remain
+on your PC; no game assets or modified client are distributed. See the
+[guida rapida IT / quick start EN](space-voyages/docs/QUICKSTART.md),
 [ship-provider API and C99 example](space-voyages/docs/SHIP_PROVIDERS.md), and
-[exact client source/build pin](space-voyages/docs/OFFICIAL_SDK.md).
-The [old0.8.0 release](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.8.0)
-remains available. Atmospheric-flight and resident-station experiments are absent.
+[official SDK build guide](space-voyages/docs/OFFICIAL_SDK.md).
+
+[Download the Windows preview](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.2).
+The official PAL client completed Kerwan to Novalis, including local resource
+preparation, the native map and ship selection. See the [validation record](space-voyages/docs/VALIDATION.md).
+The
+[old 0.8.0 release](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.8.0)
+remains available unchanged. Atmospheric-flight and resident-station experiments
+are outside this preview.
 
 ## Recupero componenti / Robot Salvage (development source)
 

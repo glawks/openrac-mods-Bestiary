@@ -19,7 +19,6 @@ namespace {
 namespace fs=std::filesystem;
 constexpr std::uint64_t file_limit=128ull*1024*1024,total_limit=2ull*1024*1024*1024;
 constexpr std::size_t count_limit=4096,inventory_limit=2*1024*1024,path_limit=4096;
-constexpr const char* inventory_name="cache-inventory.sha256";
 
 struct Handle {
     HANDLE value=INVALID_HANDLE_VALUE;
@@ -94,7 +93,11 @@ bool digest(HANDLE file,BCRYPT_ALG_HANDLE algorithm,std::array<unsigned char,32>
     }
     return consumed==size&&BCryptFinishHash(hash.value,result.data(),ULONG(result.size()),0)>=0;
 }
-bool verify(const fs::path& requested_root){
+bool verify(const fs::path& requested_root,AssetInventoryKind kind){
+    const bool native=kind==AssetInventoryKind::NativeSdk42;
+    const char* inventory_name=native?"native-inventory.sha256":"cache-inventory.sha256";
+    const char* ready_name=native?"native-ready.txt":"cache-ready.txt";
+    const char* receipt_name=native?"native-assets.json":"asset-manifest.json";
     if(requested_root.empty())return false;
     std::error_code error;
     const auto root=fs::absolute(requested_root,error).lexically_normal();if(error)return false;
@@ -126,7 +129,7 @@ bool verify(const fs::path& requested_root){
             expected[i/2]|=static_cast<unsigned char>(nibble<<(i%2?0:4));
         }
         const auto name=records.substr(start+66,end-start-66);
-        if(!relative_name(name)||name==inventory_name||name=="cache-ready.txt"||name=="asset-manifest.json"||!listed.insert(name).second||listed.size()>count_limit)return false;
+        if(!relative_name(name)||name==inventory_name||name==ready_name||name==receipt_name||!listed.insert(name).second||listed.size()>count_limit)return false;
         const auto path=root/fs::u8path(name);
         if(fs::is_symlink(fs::symlink_status(path,error))||error)return false;
         Handle file(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
@@ -137,7 +140,8 @@ bool verify(const fs::path& requested_root){
         if(!digest(file.value,algorithm.value,actual,size)||actual!=expected)return false;
         start=end+1;
     }
-    for(const char* required:{"assets.tsv","font.tsv","font.rgba.bin","space_sky.rgba.bin","radar.rgba.bin"})
+    if(native){if(!listed.count("native-assets.tsv"))return false;}
+    else for(const char* required:{"assets.tsv","font.tsv","font.rgba.bin","space_sky.rgba.bin","radar.rgba.bin"})
         if(!listed.count(required))return false;
     // Exact coverage makes every manifest reference subject to the digest:
     // an existing unlisted payload cannot pass even before SceneAssets::read.
@@ -149,7 +153,7 @@ bool verify(const fs::path& requested_root){
         if(fs::is_directory(status))continue;
         if(!fs::is_regular_file(status))return false;
         const auto name=item->path().lexically_relative(root).generic_u8string();
-        if(name==inventory_name||name=="cache-ready.txt"||name=="asset-manifest.json")continue;
+        if(name==inventory_name||name==ready_name||name==receipt_name)continue;
         if(!listed.count(name)||++files>count_limit)return false;
     }
     return !error&&files==listed.size();
@@ -157,11 +161,11 @@ bool verify(const fs::path& requested_root){
 }
 #endif
 
-bool verify_asset_inventory(const std::filesystem::path& root) noexcept {
+bool verify_asset_inventory(const std::filesystem::path& root,AssetInventoryKind kind) noexcept {
 #ifdef _WIN32
-    try{return verify(root);}catch(...){return false;}
+    try{return verify(root,kind);}catch(...){return false;}
 #else
-    (void)root;return false;
+    (void)root;(void)kind;return false;
 #endif
 }
 }
