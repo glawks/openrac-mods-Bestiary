@@ -1,9 +1,11 @@
-# Validation — Space Voyages 0.9.0-preview.2
+# Validation — Space Voyages on the official client
 
-The Windows preview ran on the official OpenRAC PAL client with interface 1.42
-and no private bridge export. The [stock-client receipt](validation/stock-sdk42.json)
-records the exact client, helper and mod hashes. All sessions used isolated
-settings and synthetic progress without a memory card.
+The Windows preview ran on the official OpenRAC PAL development client with
+interface 1.42. The [stock-client receipt](validation/stock-sdk42.json) records
+the exact preview.2 client, helper and mod hashes. All sessions used isolated
+settings and synthetic progress without a memory card. Preview.3 ships the
+extractor's native dependencies as individual files. Its download carries its
+own audit and checksums.
 
 ## Native PAL runs
 

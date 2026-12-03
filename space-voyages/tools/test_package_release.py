@@ -22,13 +22,9 @@ def pe(dll=False):
     return bytes(raw)
 
 
-def frozen(vendor):
-    entries = {name.removeprefix('tools/'): raw for name, raw in vendor.items()}
-    standard_library = io.BytesIO()
-    with zipfile.ZipFile(standard_library, 'w') as archive:
-        archive.writestr('synthetic.pyc', b'not real Python bytecode; no game content')
-    entries.update({'prepare_assets': b'synthetic compiled-code fixture', 'PYZ.pyz': b'PYZ\0fixture',
-                    'base_library.zip': standard_library.getvalue(), 'space_native_audio_bake.exe': pe()})
+def frozen(extra=None):
+    entries = {'prepare_assets': b'synthetic compiled-code fixture', 'PYZ.pyz': b'PYZ\0fixture'}
+    entries.update(extra or {})
     body = bytearray()
     table = bytearray()
     for name, raw in entries.items():
@@ -64,12 +60,21 @@ class ReleaseTests(unittest.TestCase):
         (self.mod / release.VENDOR / 'STANDALONE').write_bytes(b'source-only fixture\n')
         vendor = release.vendor_entries(self.mod)
         self.helper.mkdir()
-        (self.helper / 'space-voyages-assets.exe').write_bytes(frozen(vendor))
-        (self.helper / 'build-info.json').write_bytes(release.encoded({'schema': 1, 'python': '3.12.0 synthetic',
-             'packages': {'Pillow': '13.0.0', 'PyInstaller': '6.21.0'}}))
+        (self.helper / 'space-voyages-assets.exe').write_bytes(frozen())
+        for name, raw in vendor.items():
+            path = self.helper / '_internal' / name.removeprefix('tools/')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+        for name in ('python312.dll', 'PIL/_imaging.cp312-win_amd64.pyd', 'space_native_audio_bake.exe'):
+            path = self.helper / '_internal' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(pe(dll=not name.endswith('.exe')))
+        with zipfile.ZipFile(self.helper / '_internal/base_library.zip', 'w') as archive:
+            archive.writestr('synthetic.pyc', b'not real Python bytecode; no game content')
         (self.helper / 'LICENSES').mkdir()
         for name in release.LICENSE_FILES:
             (self.helper / 'LICENSES' / name).write_bytes(b'synthetic license text fixture\n')
+        self.refresh_helper_inventory()
         (self.build / release.DLL).parent.mkdir(parents=True)
         (self.build / release.DLL).write_bytes(pe(dll=True))
         self.manifest = {'format': 2, 'id': release.MOD_ID, 'version': release.VERSION, 'api': release.SDK_API,
@@ -80,6 +85,13 @@ class ReleaseTests(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    def refresh_helper_inventory(self):
+        files = {path.relative_to(self.helper).as_posix(): path.read_bytes() for path in self.helper.rglob('*')
+                 if path.is_file() and path.name != 'build-info.json'}
+        (self.helper / 'build-info.json').write_bytes(release.encoded({'schema': 2, 'python': '3.12.0 synthetic',
+             'distribution': release.HELPER_DISTRIBUTION, 'files': release.inventory(files),
+             'packages': {'Pillow': '13.0.0', 'PyInstaller': '6.21.0'}}))
 
     def package(self, name='release'):
         out = self.root / name
@@ -117,6 +129,11 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(report['content_audit']['stock_manifest'],
                                  {'api': release.SDK_API, 'hooks': sorted(release.STOCK_HOOKS)})
                 self.assertEqual(report['validation_scope'], release.VALIDATION_SCOPE)
+                if path == runtime:
+                    self.assertIn(release.HELPER_BAKER, names)
+                    self.assertIn(release.HELPER_INTERNAL + 'python312.dll', names)
+                    self.assertEqual(report['helper']['embedded_native_files'], 0)
+                    self.assertEqual(report['helper']['distribution'], release.HELPER_DISTRIBUTION)
 
     def test_untracked_qa_assets_and_private_sdk_are_never_discovered(self):
         for name in ('native-assets/font.png', 'support/sdk-1.14/openrac_mod.h', '.qa/private.bin', 'src/private_qa.cpp',
@@ -138,11 +155,63 @@ class ReleaseTests(unittest.TestCase):
                      'tools/space-scene.patch', 'tools/prepare_client.py', 'tools/check_manifest_compat.py',
                      'native-ready.txt', 'native-inventory.sha256'):
             with self.subTest(name=name), self.assertRaises(ValueError):
-                release.audit_entries({release.DLL: pe(True), release.HELPER: pe(), name: b'fixture'}, 'runtime')
+                release.audit_entries({name: b'fixture'}, 'source')
         with self.assertRaises(ValueError):
             release.audit_entries({release.DLL: pe(True)}, 'source')
         with self.assertRaisesRegex(ValueError, 'DLL/EXE'):
             release.pe_x64(pe(False), dll=True)
+
+    def test_packed_native_code_hidden_resources_and_unapproved_native_names_are_rejected(self):
+        launcher = self.helper / 'space-voyages-assets.exe'
+        original = launcher.read_bytes()
+        for name in ('space_native_audio_bake.exe', 'hidden_payload'):
+            with self.subTest(name=name):
+                launcher.write_bytes(frozen({name: pe()}))
+                self.refresh_helper_inventory()
+                with self.assertRaisesRegex(ValueError, 'Embedded native code'):
+                    self.package()
+        launcher.write_bytes(original)
+        packed = bytearray(pe(dll=True))
+        struct.pack_into('<H', packed, 134, 1)
+        packed[152:160] = b'UPX0\0\0\0\0'
+        native = self.helper / '_internal/python312.dll'
+        native.write_bytes(packed)
+        self.refresh_helper_inventory()
+        with self.assertRaisesRegex(ValueError, 'UPX-packed'):
+            self.package()
+        native.write_bytes(pe(dll=True))
+        rogue = self.helper / '_internal/private-loader.dll'
+        rogue.write_bytes(pe(dll=True))
+        self.refresh_helper_inventory()
+        with self.assertRaisesRegex(ValueError, 'unexpected files'):
+            self.package()
+
+    def test_external_native_file_inventory_and_distribution_pins_cover_the_whole_helper(self):
+        vendor = release.vendor_entries(self.mod)
+        _, before = release.helper_entries(self.helper, vendor)
+        native = self.helper / '_internal/python312.dll'
+        native.write_bytes(native.read_bytes() + b'changed')
+        with self.assertRaisesRegex(ValueError, 'file inventory differs'):
+            self.package()
+        self.refresh_helper_inventory()
+        with self.assertRaisesRegex(ValueError, 'distribution SHA-256'):
+            release.package(self.build, self.helper, self.root / 'wrong-tree', self.mod,
+                            expected_helper_sha=before['sha256'], expected_helper_tree_sha=before['distribution_sha256'])
+        self.assertFalse((self.root / 'wrong-tree').exists())
+
+    def test_code_only_standard_library_and_explicit_onedir_metadata_are_required(self):
+        metadata_path = self.helper / 'build-info.json'
+        metadata = json.loads(metadata_path.read_bytes())
+        metadata['distribution']['mode'] = 'onefile'
+        metadata_path.write_bytes(release.encoded(metadata))
+        with self.assertRaisesRegex(ValueError, 'unpacked onedir'):
+            self.package()
+        self.refresh_helper_inventory()
+        with zipfile.ZipFile(self.helper / '_internal/base_library.zip', 'w') as archive:
+            archive.writestr('synthetic.pyc', pe())
+        self.refresh_helper_inventory()
+        with self.assertRaisesRegex(ValueError, 'non-code standard-library'):
+            self.package()
 
     def test_corresponding_source_include_closure_and_readme_links(self):
         entries = {'tests/session_test.cpp': b'#include "ship_provider_session.inc"\n#include "openrac/openrac_mod.h"\n'}

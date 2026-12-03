@@ -204,7 +204,7 @@ def audio_baker(explicit=None):
         path = explicit.resolve()
     else:
         name = 'space_native_audio_bake.exe' if os.name == 'nt' else 'space_native_audio_bake'
-        # Frozen builds embed the matching helper; source builds may put it alongside.
+        # Unpacked builds keep the matching native helper in the visible _internal folder.
         candidates = [HERE / name, HERE / 'windows-x86_64' / name]
         if getattr(sys, 'frozen', False):
             candidates.insert(0, Path(sys._MEIPASS) / name)

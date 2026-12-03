@@ -989,11 +989,7 @@ int get_ship_selection(space_voyages_ship_selection_v1* out){
 }
 const space_voyages_ships_api_v1 ship_service{sizeof(ship_service),SPACE_VOYAGES_SHIPS_API_VERSION,register_ship,unregister_ship,select_custom_ship,get_ship_selection};
 }
-#ifdef SPACE_VOYAGES_STOCK_CLIENT
-extern "C" {OPENRAC_MOD_DEFINE("space-voyages","0.9.0-preview.2")}
-#else
-extern "C" {OPENRAC_MOD_DEFINE("space-voyages","0.9.0-preview.1")}
-#endif
+extern "C" {OPENRAC_MOD_DEFINE("space-voyages",SPACE_VOYAGES_VERSION)}
 extern "C" OPENRAC_MOD_EXPORT const space_voyages_api_v1* openrac_space_voyages_query(unsigned version){return session&&version==1?&service:nullptr;}
 extern "C" OPENRAC_MOD_EXPORT const space_voyages_ships_api_v1* openrac_space_voyages_ships_query(unsigned version){return session&&version==SPACE_VOYAGES_SHIPS_API_VERSION?&ship_service:nullptr;}
 extern "C" OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* public_api,openrac_mod* mod){

@@ -1,6 +1,6 @@
 # Local game asset preparation
 
-**0.9.0-preview.2 · official SDK 1.42 stock client · Windows x64 / PAL v2.00**
+**0.9.0-preview.3 · official SDK 1.42 stock client · Windows x64 / PAL v2.00**
 
 The public Space Voyages package contains **zero Ratchet & Clank assets**.
 It ships executable/source tools and their licenses. Models, textures, fonts,
@@ -170,9 +170,10 @@ python tools/freeze_assets.py --out build/asset-tools/windows-x86_64 --work buil
 
 `--cmake` may name CMake's full executable path. The build first compiles the
 native offline audio helper using only the vendored OpenRAC C++ sources, with a
-static MSVC runtime, then embeds it with Python, Pillow and the audited source
-reader allowlist in `space-voyages-assets.exe`. The output contains `LICENSES/`
-and `build-info.json`; retain them beside the executable. For a prebuilt matching
+static MSVC runtime. The launcher `space-voyages-assets.exe` and its `_internal/`
+folder are installed together. Python, Pillow and the audio baker ship as
+separately inspectable native files. Keep `LICENSES/` and `build-info.json` beside
+the executable. For a prebuilt matching
 audio helper use `--audio-baker path/to/space_native_audio_bake.exe`.
 
 A source-only invocation is also supported after building `tools/audio_bake`:

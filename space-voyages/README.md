@@ -6,31 +6,31 @@ Fly between 18 destinations with Gemlik's controls, original takeoff and landing
 asteroid fields, ship weapons and native game audio. Campaign coordinates still
 determine where you can land; mandatory story trips retain native travel.
 
-**0.9.0-preview.2 · Windows x64 · official public SDK 1.42 · PAL v2.00**
+**0.9.0-preview.3 · Windows x64 · official public SDK 1.42 · PAL v2.00**
 
 This preview uses the official client's ship hooks, camera, props, overlays and
 sound system. Install it as a normal mod: **no replacement client or private
 scene/audio bridge is required**. The first launch prepares resources locally
 from your own disc. The package and repository contain no game assets.
 
-[Download for Windows](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.2) ·
+[Download for Windows](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.3) ·
 [Guida rapida IT / Quick start EN](docs/QUICKSTART.md) ·
 [Build and official SDK](docs/OFFICIAL_SDK.md) ·
 [Local resource preparation](docs/ASSET_PREPARATION.md)
 
 ## Install
 
-1. Set up official OpenRAC on Windows x64 with public mod interface **1.42**
-   and your own **PAL Europe v2.00** disc (`SCES_509.16` / SCES-50916).
-2. Import the complete `space-voyages-0.9.0-preview.2-windows-x86_64.zip`
+1. Use the official OpenRAC **development channel** on Windows x64 with public
+   mod interface **1.42** and your own **PAL Europe v2.00** disc (`SCES_509.16` / SCES-50916).
+2. Import the complete `space-voyages-0.9.0-preview.3-windows-x86_64.zip`
    through **Mods → Add a mod**, then enable Space Voyages and the game's Mods switch.
 3. Leave **Scene assets folder / Cartella risorse** empty. Start the game from
    the same profile and allow several minutes for the first local preparation.
 4. Load your campaign, board an acquired ship and confirm departure. Eligible
    departures enter freeflight after the original takeoff.
 
-Keep the entire archive's installed folder: its bundled Windows extractor needs
-no Python installation. Both the mod data folder and the installed mod folder
+Keep the complete folder layout, including the extractor's `_internal/`
+folder. The bundled Windows extractor needs no Python installation. Both the mod data folder and the installed mod folder
 must be writable. Local caches are reused on later launches; they are never
 included in the download. The [IT/EN guide](docs/QUICKSTART.md) explains the
 folder layout, controls, logs and recovery.
@@ -82,10 +82,8 @@ checks in the actual game. Host suites, extraction and builds establish only
 their respective checks. [Validation](docs/VALIDATION.md) and
 [receipts](docs/validation) apply to their named builds and scenarios.
 
-The [0.8.0 release](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.8.0)
-remains available unchanged. Earlier bridge builds have different requirements;
-use their matching historical instructions. Planetary flight and resident-station
-experiments are outside this preview.
+The public Space Voyages download is this preview. Planetary flight and
+resident-station experiments are outside its scope.
 
 ## Build
 

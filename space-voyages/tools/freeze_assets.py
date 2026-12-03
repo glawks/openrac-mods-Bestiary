@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build the Windows self-contained preparer, including its offline native audio helper.
+"""Build the Windows unpacked preparer, including its offline native audio helper.
 
 Run with the versions in requirements-assets-build.txt. Only source and
-third-party runtimes enter the executable. No game installation is read.
+third-party runtimes enter the folder. Native executables/libraries stay separate
+and inspectable; no UPX or self-extracting native payload. No game installation is read.
 """
 from __future__ import annotations
 
@@ -59,8 +60,9 @@ def freeze(out, work, cmake, baker=None):
     names.update(('openrac_common', 'enhanced'))
     # Pillow's optional scientific/image GUI integrations are unnecessary here.
     names.update(('numpy', 'scipy', 'matplotlib', 'tkinter', 'IPython', 'pytest'))
-    command = [sys.executable, '-m', 'PyInstaller', '--onefile', '--console', '--noupx',
-               '--clean', '--name', 'space-voyages-assets', '--distpath', out,
+    bundle_dist = Path(tempfile.mkdtemp(prefix='onedir-dist-', dir=work))
+    command = [sys.executable, '-m', 'PyInstaller', '--onedir', '--contents-directory', '_internal', '--console', '--noupx',
+               '--clean', '--name', 'space-voyages-assets', '--distpath', bundle_dist,
                '--workpath', work / 'pyinstaller', '--specpath', work,
                '--paths', HERE, '--add-data', str(vendor_bundle.parent) + os.pathsep + 'vendor',
                '--add-binary', str(baker) + os.pathsep + '.',
@@ -69,6 +71,8 @@ def freeze(out, work, cmake, baker=None):
         command.extend(('--exclude-module', name))
     command.append(HERE / 'prepare_assets.py')
     run(command)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(bundle_dist / 'space-voyages-assets', out)
     licenses = out / 'LICENSES'
     licenses.mkdir()
     shutil.copyfile(HERE / 'vendor/openrac/COPYING', licenses / 'OpenRAC-GPL-3.0.txt')
@@ -86,9 +90,12 @@ def freeze(out, work, cmake, baker=None):
             if any(word in relative.name.lower() for word in ('license', 'copying')) and distribution.locate_file(relative).is_file():
                 target = licenses / (package + '-' + relative.name)
                 shutil.copyfile(distribution.locate_file(relative), target)
-    (out / 'build-info.json').write_text(json.dumps({'schema': 1, 'python': sys.version, 'packages': versions,
-                                                   'content': 'Code, source readers, Pillow/Python and native audio renderer only; zero game resources.'}, indent=2) + '\n', encoding='utf-8')
-    print('Built self-contained preparer: ' + str(out / 'space-voyages-assets.exe'))
+    inventory = {path.relative_to(out).as_posix(): {'bytes': path.stat().st_size, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+                 for path in sorted(out.rglob('*')) if path.is_file()}
+    (out / 'build-info.json').write_text(json.dumps({'schema': 2, 'python': sys.version, 'packages': versions,
+             'distribution': {'mode': 'onedir', 'contents_directory': '_internal', 'upx': False}, 'files': inventory,
+             'content': 'Code, source readers, Pillow/Python and native audio renderer only; zero game resources. Native code is distributed as separate files.'}, indent=2) + '\n', encoding='utf-8')
+    print('Built unpacked preparer directory: ' + str(out))
 
 
 if __name__ == '__main__':

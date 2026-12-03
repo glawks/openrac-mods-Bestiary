@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0-preview.3 — 2026-12-03
+
+### Changed
+
+- Ship the first-run preparer with the native runtime and audio baker as separate
+  files inside the installable ZIP. Import the whole archive so the launcher
+  keeps the extractor and its `_internal/` directory together.
+- Clarify that the current playable preview uses the official development
+  channel with public mod interface 1.42, Windows x64 and a PAL v2.00 disc.
+
 ## 0.9.0-preview.2 — 2026-12-03
 
 ### Changed

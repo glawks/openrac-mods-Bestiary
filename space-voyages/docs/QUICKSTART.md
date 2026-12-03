@@ -1,10 +1,10 @@
 # Guida rapida / Quick start
 
-**Space Voyages 0.9.0-preview.2 · Windows x64 · official public SDK 1.42**
+**Space Voyages 0.9.0-preview.3 · Windows x64 · official public SDK 1.42**
 
 [Italiano](#italiano) · [English](#english) · [Comandi / Controls](#comandi--controls)
 
-[Download the complete Windows ZIP](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.2).
+[Download the complete Windows ZIP](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.3).
 The preview was tested from Kerwan to Novalis on the official PAL client.
 See the [validation record](VALIDATION.md) for the exact tested builds.
 
@@ -12,8 +12,8 @@ See the [validation record](VALIDATION.md) for the exact tested builds.
 
 ### Prima di iniziare
 
-Usa OpenRAC ufficiale per Windows x64 con **interfaccia mod pubblica 1.42** e
-il tuo disco **PAL Europa v2.00** (`SCES_509.16`, SCES-50916), importato con
+Usa il **canale di sviluppo ufficiale** di OpenRAC per Windows x64 con
+**interfaccia mod pubblica 1.42** e il tuo disco **PAL Europa v2.00** (`SCES_509.16`, SCES-50916), importato con
 la normale preparazione del gioco. Non servono bridge, patch al client o un
 eseguibile OpenRAC modificato. La mod non include il gioco né le sue risorse.
 
@@ -24,7 +24,7 @@ Conserva i tuoi salvataggi prima di provare una preview.
 ### Installazione e primo volo
 
 1. In **Mods → Add a mod** importa il pacchetto completo
-   `space-voyages-0.9.0-preview.2-windows-x86_64.zip`. Attiva Space Voyages e
+   `space-voyages-0.9.0-preview.3-windows-x86_64.zip`. Attiva Space Voyages e
    l'interruttore Mods del gioco. Non copiare soltanto la DLL.
 2. Lascia vuota **Scene assets folder / Cartella risorse** (`assets_directory`).
    Avvia il gioco normalmente dallo stesso profilo OpenRAC.
@@ -61,8 +61,8 @@ questa preview PAL. PAL v1 e versioni giapponesi non sono supportate.
 
 ### Before starting
 
-Use official OpenRAC for Windows x64 with **public mod interface 1.42** and
-your own **PAL Europe v2.00** disc (`SCES_509.16`, SCES-50916), imported through
+Use the official OpenRAC **development channel** for Windows x64 with
+**public mod interface 1.42** and your own **PAL Europe v2.00** disc (`SCES_509.16`, SCES-50916), imported through
 the normal game setup. No bridge, client patch or replacement OpenRAC executable
 is needed. The mod includes neither the game nor its resources.
 
@@ -72,7 +72,7 @@ Keep a copy of your saves before trying a preview.
 
 ### Install and take off
 
-1. Import the complete `space-voyages-0.9.0-preview.2-windows-x86_64.zip`
+1. Import the complete `space-voyages-0.9.0-preview.3-windows-x86_64.zip`
    through **Mods → Add a mod**. Enable Space Voyages and the game's Mods switch.
    Keep the whole package rather than copying only its DLL.
 2. Leave **Scene assets folder / Cartella risorse** (`assets_directory`) empty.
@@ -116,6 +116,7 @@ Installa il pacchetto completo nella cartella plugin del gioco selezionato:
   openrac-mod.json
   lib/windows-x86_64/space_voyages.dll
   tools/windows-x86_64/space-voyages-assets.exe
+  tools/windows-x86_64/_internal/...  # extractor runtime / runtime estrattore
   tools/windows-x86_64/LICENSES/...
   assets/native-sdk42-v1-pal/...       # generated locally / generata localmente
 

@@ -1,14 +1,13 @@
 # Official SDK: stock-client build
 
-Space Voyages **0.9.0-preview.2** targets the official OpenRAC public mod
+Space Voyages **0.9.0-preview.3** targets the official OpenRAC public mod
 interface **1.42**, Windows x64 and **PAL Europe v2.00** (`SCES_509.16`).
 It is a normal mod using the stock client's public presentation APIs and named
 ship hooks. No private scene/audio transport, source patch or replacement
 OpenRAC executable is required for this build.
 
 The stock backend is distinct from historical bridge builds. Their native
-receipts and API 1.20 minimum do not certify the 1.42 backend. The old 0.8.0
-release remains unchanged. Current release readiness is recorded in
+receipts and API 1.20 minimum do not certify the 1.42 backend. The current release is recorded in
 [VALIDATION.md](VALIDATION.md), scoped to exact artifacts and scenarios.
 
 ## Runtime integration
@@ -75,8 +74,8 @@ python tools/package_release.py --build-package build/space-voyages/package/spac
 
 The output directory must be new. It receives the installable Windows ZIP,
 corresponding source ZIP, release audit and SHA-256 checksums. The frozen helper
-includes its code, required runtimes, offline audio helper and license notices;
-packaging reads no game installation. Players need no Python or separate editor.
+ships its native runtimes and offline audio helper as separate files under
+`_internal/`, alongside its license notices. Packaging reads no game installation. Players need no Python or separate editor.
 
 Only code, authored resources, runtime dependencies and notices belong in the
 public package. Exclude client executables, disc images, extracted models,
