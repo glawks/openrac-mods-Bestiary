@@ -69,7 +69,9 @@ private:
    if(value>maximum/10||(value==maximum/10&&digit>maximum%10))return false;
    value=value*10+digit;
   }
-  if(!n||text[n]||!value)return false;out=value;return true;
+  if(!n||text[n]||!value)return false;
+  out=value;
+  return true;
  }
  Cancel cancel_{};
  std::uint32_t scenes_{},ticks_{};

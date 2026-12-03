@@ -26,6 +26,11 @@ struct Fixture {
         }
     }
 };
+struct CurrentDirectory {
+    fs::path previous=fs::current_path();
+    explicit CurrentDirectory(const fs::path& path){fs::current_path(path);}
+    ~CurrentDirectory(){std::error_code error;fs::current_path(previous,error);}
+};
 template<class F> void refuses(F fn){bool caught=false;try{fn();}catch(const std::runtime_error&){caught=true;}check(caught);}
 }
 int main(int argc,char** argv){
@@ -78,6 +83,10 @@ int main(int argc,char** argv){
         request.configured_assets=retry;refuses([&]{prepare_assets(request,run,valid);});
         request.configured_assets.clear();
         // Every argument is resolved against the host CWD, not the helper CWD.
+        {
+        // CI workspaces and TEMP can be on different Windows drives. Exercise
+        // real relative inputs from a CWD where they are representable.
+        CurrentDirectory scoped_directory(fixture.parent);
         auto relative=request;relative.cache_root=fs::relative(fixture.root/"relative-cache");
         relative.game_data=fs::relative(request.game_data);relative.exported_levels=fs::relative(request.exported_levels);
         relative.helper=fs::relative(request.helper);
@@ -89,6 +98,7 @@ int main(int argc,char** argv){
             const auto output=command_line_path(command,"--out");check(output.is_absolute());pack(output);return 0;
         },valid);
         check(relative_result.is_absolute());
+        }
         request.region="pal1";refuses([&]{prepare_assets(request,run,valid);});request.region="pal";
         write(repaired/"cache-ready.txt","invalid");
         request.game_data.clear();refuses([&]{prepare_assets(request,run,valid);});
