@@ -6,14 +6,14 @@ Fly between 18 destinations with Gemlik's controls, original takeoff and landing
 asteroid fields, ship weapons and native game audio. Campaign coordinates still
 determine where you can land; mandatory story trips retain native travel.
 
-**0.9.0-preview.3 · Windows x64 · official public SDK 1.42 · PAL v2.00**
+**0.9.0-preview.4 · Windows x64 · official public SDK 1.42 · PAL v2.00**
 
 This preview uses the official client's ship hooks, camera, props, overlays and
 sound system. Install it as a normal mod: **no replacement client or private
 scene/audio bridge is required**. The first launch prepares resources locally
 from your own disc. The package and repository contain no game assets.
 
-[Download for Windows](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.3) ·
+[Download for Windows](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.4) ·
 [Guida rapida IT / Quick start EN](docs/QUICKSTART.md) ·
 [Build and official SDK](docs/OFFICIAL_SDK.md) ·
 [Local resource preparation](docs/ASSET_PREPARATION.md)
@@ -22,7 +22,7 @@ from your own disc. The package and repository contain no game assets.
 
 1. Use the official OpenRAC **development channel** on Windows x64 with public
    mod interface **1.42** and your own **PAL Europe v2.00** disc (`SCES_509.16` / SCES-50916).
-2. Import the complete `space-voyages-0.9.0-preview.3-windows-x86_64.zip`
+2. Import the complete `space-voyages-0.9.0-preview.4-windows-x86_64.zip`
    through **Mods → Add a mod**, then enable Space Voyages and the game's Mods switch.
 3. Leave **Scene assets folder / Cartella risorse** empty. Start the game from
    the same profile and allow several minutes for the first local preparation.

@@ -18,9 +18,22 @@ namespace {
 using Matrix=render_math::Matrix;
 constexpr Vec3 staging{20000,20000,20000};
 constexpr float hud_scale=448.f/416.f;
+constexpr float radar_x=450.f,radar_y=350.f,radar_size=102.f;
+// The glass is about 33 units wide from its centre to the inner rim.
+constexpr float radar_contact_limit=30.f;
+constexpr int radar_dot_side=16;
 void check(int result,const char* operation){if(result!=OPENRAC_OK)throw std::runtime_error(std::string("Official renderer: ")+operation+" refused ("+std::to_string(result)+")");}
 bool safe_relative(const std::string& value){const auto p=std::filesystem::u8path(value);if(value.empty()||p.is_absolute()||value.find(':')!=std::string::npos||value.find('\\')!=std::string::npos)return false;for(const auto& part:p)if(part==".."||part==".")return false;return true;}
 std::uint32_t color(float r,float g,float b,float a=1){const auto c=[](float v){return std::uint32_t(std::clamp(v,0.f,1.f)*255+.5f);};return c(r)<<24|c(g)<<16|c(b)<<8|c(a);}
+std::vector<unsigned char> radar_dot_pixels(){
+ std::vector<unsigned char> pixels(radar_dot_side*radar_dot_side*4,255);
+ const float centre=(radar_dot_side-1)*.5f;
+ for(int y=0;y<radar_dot_side;++y)for(int x=0;x<radar_dot_side;++x){
+  const float coverage=std::clamp(centre-std::hypot(float(x)-centre,float(y)-centre),0.f,1.f);
+  pixels[std::size_t(y*radar_dot_side+x)*4+3]=static_cast<unsigned char>(coverage*255.f+.5f);
+ }
+ return pixels;
+}
 std::uint32_t crc(const unsigned char* bytes,std::size_t count){std::uint32_t value=~0u;for(std::size_t i=0;i<count;++i){value^=bytes[i];for(int j=0;j<8;++j)value=(value>>1)^(0xedb88320u&std::uint32_t(-int(value&1)));}return ~value;}
 void be(std::vector<unsigned char>& out,std::uint32_t v){for(int i=3;i>=0;--i)out.push_back(static_cast<unsigned char>(v>>(8*i)));}
 void chunk(std::vector<unsigned char>& out,const char* name,const std::vector<unsigned char>& bytes){be(out,std::uint32_t(bytes.size()));const auto begin=out.size();out.insert(out.end(),name,name+4);out.insert(out.end(),bytes.begin(),bytes.end());be(out,crc(out.data()+begin,bytes.size()+4));}
@@ -64,11 +77,12 @@ struct OfficialRenderer::Impl {
  struct Rect {float x{},y{},w{},h{};std::uint32_t color{};};
  struct Image {int id=-1;float x{},y{},w{},h{},angle{};std::uint32_t color=0xffffffff;float u{},v{},uw=1,vh=1;};
  struct Sprite {Image image;Vec3 position{},left{},up{};float radius{};};
- struct Frame {std::uint64_t serial{};std::vector<Text> text;std::vector<Rect> rectangles;std::vector<Image> images;std::vector<Sprite> sprites;std::string waypoint;Vec3 waypoint_position{};bool backdrop{};float black{};};
+ struct RadarContact {float x{},y{},diameter{};std::uint32_t color{};};
+ struct Frame {std::uint64_t serial{};std::vector<Text> text;std::vector<Rect> rectangles;std::vector<Image> images;std::vector<Sprite> sprites;std::vector<RadarContact> radar_contacts;std::string waypoint;Vec3 waypoint_position{};bool backdrop{};float black{};};
  const openrac_api* api;openrac_mod* mod;const SceneAssets& assets;const ShipRegistry& registry;
  std::filesystem::path root;std::string prefix;std::map<std::string,Mesh> meshes;std::vector<int> owned_props,owned_images;
  std::array<std::vector<Slot>,2> rocks;std::vector<Slot> bolts,flames;
- std::array<int,128> health{};int radar=-1,hit=-1,explosion=-1,impact=-1,rock_explosion=-1;std::array<int,3> reticle{{-1,-1,-1}};
+ std::array<int,128> health{};int radar=-1,radar_dot=-1,hit=-1,explosion=-1,impact=-1,rock_explosion=-1;std::array<int,3> reticle{{-1,-1,-1}};
  Vec3 origin{};float scene_scale=.25f;
  bool configured{},begun{},camera_owned{},air_owned{},suspended{},engine_flames{};HudLanguage language=HudLanguage::English;ControlLabels controls{};Stats stats{};
  std::shared_ptr<const Frame> frame;std::atomic<float> aspect{4.f/3.f};std::atomic<std::uint64_t> presented{};std::uint64_t serial{};
@@ -125,7 +139,9 @@ void OfficialRenderer::begin(const VoyageController& voyage,bool engine_flames){
   // Public cap is global. Essential objects own their slots first; remaining
   // asteroid slots grow symmetrically and gracefully stop at another mod's cap.
   if(voyage.asteroid_layout())for(std::size_t i=0;i<asteroid_slots_per_variant;++i)for(unsigned variant=0;variant<2;++variant){auto slot=p.create("asteroid_"+std::to_string(variant),false);if(slot.prop>=0)p.rocks[variant].push_back(slot);}
-  p.radar=p.picture(p.assets.radar_rgba,128,128);for(std::size_t i=0;i<3;++i)p.reticle[i]=p.sprite_picture(p.assets.reticle[i],true);
+  p.radar=p.picture(p.assets.radar_rgba,128,128);
+  p.radar_dot=p.picture(radar_dot_pixels(),radar_dot_side,radar_dot_side);
+  for(std::size_t i=0;i<3;++i)p.reticle[i]=p.sprite_picture(p.assets.reticle[i],true);
   p.hit=p.sprite_picture(p.assets.ship_effects.hit);p.explosion=p.sprite_picture(p.assets.ship_effects.explosion);p.impact=p.sprite_picture(p.assets.projectile_effects.impact);p.rock_explosion=p.sprite_picture(p.assets.projectile_effects.explosion);
   const auto& meter=p.assets.health_meter;if(!meter.indices.empty())for(std::size_t stage=0;stage<p.health.size();++stage){const unsigned threshold=std::min(253u,2+unsigned(stage)*2);std::vector<unsigned char> rgba(meter.indices.size()*4);for(std::size_t i=0;i<meter.indices.size();++i){const auto index=meter.indices[i];if(index>=2&&index>=threshold){rgba[i*4+3]=255;}else std::copy_n(meter.palette_rgba.data()+std::size_t(index)*4,4,rgba.data()+i*4);}p.health[stage]=p.picture(rgba,meter.width,meter.height);}
   p.begun=true;p.suspended=false;check(p.api->hud_hide(p.mod,1),"hide native HUD");check(p.api->camera_visibility_bypass(p.mod,1),"native visibility bypass");p.space_air();
@@ -133,7 +149,7 @@ void OfficialRenderer::begin(const VoyageController& voyage,bool engine_flames){
 }
 void OfficialRenderer::suspend(){auto& p=*impl_;if(!p.begun)return;p.suspended=true;p.hide_all();p.release();std::atomic_store(&p.frame,std::shared_ptr<const Impl::Frame>{});}
 void OfficialRenderer::resume(){auto& p=*impl_;if(!p.begun)return;p.suspended=false;check(p.api->hud_hide(p.mod,1),"resume HUD ownership");check(p.api->camera_visibility_bypass(p.mod,1),"resume native visibility");p.space_air();}
-void OfficialRenderer::close()noexcept{auto& p=*impl_;std::atomic_store(&p.frame,std::shared_ptr<const Impl::Frame>{});try{p.release();}catch(...){}for(auto id:p.owned_props)try{p.api->prop_remove(p.mod,id);}catch(...){}for(auto id:p.owned_images)try{p.api->overlay_image_destroy(p.mod,id);}catch(...){}p.owned_props.clear();p.owned_images.clear();for(auto& mesh:p.meshes)mesh.second.prop=-1;for(auto& pool:p.rocks)pool.clear();p.bolts.clear();p.flames.clear();p.begun=p.suspended=false;p.stats={};p.health.fill(-1);p.radar=p.hit=p.explosion=p.impact=p.rock_explosion=-1;p.reticle.fill(-1);}
+void OfficialRenderer::close()noexcept{auto& p=*impl_;std::atomic_store(&p.frame,std::shared_ptr<const Impl::Frame>{});try{p.release();}catch(...){}for(auto id:p.owned_props)try{p.api->prop_remove(p.mod,id);}catch(...){}for(auto id:p.owned_images)try{p.api->overlay_image_destroy(p.mod,id);}catch(...){}p.owned_props.clear();p.owned_images.clear();for(auto& mesh:p.meshes)mesh.second.prop=-1;for(auto& pool:p.rocks)pool.clear();p.bolts.clear();p.flames.clear();p.begun=p.suspended=false;p.stats={};p.health.fill(-1);p.radar=p.radar_dot=p.hit=p.explosion=p.impact=p.rock_explosion=-1;p.reticle.fill(-1);}
 std::uint64_t OfficialRenderer::presentation_serial()const noexcept{return impl_->serial;}
 std::uint64_t OfficialRenderer::presented_serial()const noexcept{return impl_->presented.load();}
 const OfficialRenderer::Stats& OfficialRenderer::last_stats()const noexcept{return impl_->stats;}
@@ -173,10 +189,24 @@ void OfficialRenderer::update(const VoyageController& voyage,const FlightState& 
  for(std::size_t i=flame_count;i<p.flames.size();++i)p.visible(p.flames[i],false);
  if(map_backdrop){std::atomic_store(&p.frame,std::shared_ptr<const Impl::Frame>(frame));return;}
  const float hud_alpha=entry?presentation::entry_hud(entry_progress):1.f;const auto fade=color(1,1,1,.875f*hud_alpha);
- if(voyage.asteroid_damage_enabled()&&p.health[0]>=0){const int threshold=health_meter::palette_threshold(hull.hud_hull,float(hull.max_hull));const auto stage=std::min<std::size_t>(127,std::size_t((threshold-2+1)/2));p.image(*frame,p.health[stage],450,350,102,102,fade);}
- p.image(*frame,p.radar,450,350,102,102,fade);
+ if(voyage.asteroid_damage_enabled()&&p.health[0]>=0){const int threshold=health_meter::palette_threshold(hull.hud_hull,float(hull.max_hull));const auto stage=std::min<std::size_t>(127,std::size_t((threshold-2+1)/2));p.image(*frame,p.health[stage],radar_x,radar_y,radar_size*hud_scale,radar_size,fade);}
+ p.image(*frame,p.radar,radar_x,radar_y,radar_size*hud_scale,radar_size,fade);
  const bool navigation=voyage.phase()==Phase::FreeFlight&&!hull.destroyed&&!paused;
- for(std::size_t i=0;i<voyage.catalog_count();++i){const auto& destination=voyage.catalog_data()[i];const auto delta=destination.position-flight.position;float x=(std::sin(flight.yaw)*delta.x-std::cos(flight.yaw)*delta.y)*.075f,y=-(std::cos(flight.yaw)*delta.x+std::sin(flight.yaw)*delta.y)*.075f;const float distance=std::hypot(x,y);if(distance>33){x*=33/distance;y*=33/distance;}const bool selected=voyage.candidate()==&destination;const bool unlocked=voyage.destination_unlocked(destination.level);const float size=selected?4.8f:3.6f;p.rect(*frame,450+x-size*.5f,350+y-size*.5f,size,size,unlocked?color(selected?.8f:.5f,selected?.9f:.7f,1,hud_alpha):color(.48f,.49f,.51f,.85f*hud_alpha));}
+ const float heading_sin=std::sin(flight.yaw),heading_cos=std::cos(flight.yaw);
+ frame->radar_contacts.reserve(voyage.catalog_count());
+ for(std::size_t i=0;i<voyage.catalog_count();++i){
+  const auto& destination=voyage.catalog_data()[i];
+  const auto delta=destination.position-flight.position;
+  float x=(heading_sin*delta.x-heading_cos*delta.y)*.075f;
+  float y=-(heading_cos*delta.x+heading_sin*delta.y)*.075f;
+  const float distance=std::hypot(x,y);
+  if(distance>radar_contact_limit){x*=radar_contact_limit/distance;y*=radar_contact_limit/distance;}
+  const bool selected=voyage.candidate()==&destination;
+  const auto tint=voyage.destination_unlocked(destination.level)
+      ?color(selected?.8f:.5f,selected?.9f:.7f,1,hud_alpha)
+      :color(.48f,.49f,.51f,.85f*hud_alpha);
+  frame->radar_contacts.push_back({x,y,selected?5.4f:4.2f,tint});
+ }
  if(navigation&&map_available)p.text(*frame,19,23,p.language==HudLanguage::Italian?"SELECT Mappa":"SELECT Map",12);
  if(navigation)if(const auto* target=active_waypoint(voyage,waypoint)){frame->waypoint=std::string(p.language==HudLanguage::Italian?"Rotta - ":"Waypoint - ")+std::string(hud_destination_name(*target,p.language));frame->waypoint_position=p.world(target->position);p.text(*frame,256,23,frame->waypoint,13,0xffdb70ff,true);}
  if(voyage.phase()==Phase::FreeFlight)if(const auto* candidate=voyage.candidate()){const auto prompt=destination_prompt(*candidate,voyage.candidate_unlocked(),p.language);p.text(*frame,256,372,prompt,16,0xa0baffff,true);p.stats.prompt_candidate=candidate->level;p.stats.prompt_alpha=1;p.stats.prompt_y=372*hud_scale;p.stats.prompt_x=256;for(unsigned char glyph:prompt)if(glyph!=32)++p.stats.prompt_glyphs;}
@@ -194,13 +224,22 @@ void OfficialRenderer::update(const VoyageController& voyage,const FlightState& 
 }
 void OfficialRenderer::overlay(const openrac_overlay* out)const{
  auto& p=*impl_;const auto frame=std::atomic_load(&p.frame);if(!frame||!out||out->size<offsetof(openrac_overlay,aspect)+sizeof out->aspect)return;
- p.aspect.store(std::isfinite(out->aspect)&&out->aspect>.1f?out->aspect:4.f/3.f);
+ const float aspect=std::isfinite(out->aspect)&&out->aspect>.1f?out->aspect:4.f/3.f;
+ p.aspect.store(aspect);
  const auto image=[&](const Impl::Image& item){if(item.id<0)return;if(item.u==0&&item.v==0&&item.uw==1&&item.vh==1){out->image(out->context,item.id,item.x,item.y,item.w,item.h,item.angle,item.color);return;}const float half_width=item.w*.5f*512.f/(448.f*std::max(.1f,out->aspect)),half_height=item.h*.5f;const float xy[8]={item.x-half_width,item.y-half_height,item.x+half_width,item.y-half_height,item.x-half_width,item.y+half_height,item.x+half_width,item.y+half_height};const float uv[8]={item.u,item.v,item.u+item.uw,item.v,item.u,item.v+item.vh,item.u+item.uw,item.v+item.vh};out->image_quad(out->context,item.id,xy,uv,item.color);};
  if(!frame->backdrop){
   if(out->set_blend)out->set_blend(out->context,OPENRAC_OVERLAY_BLEND_ADD);
   for(const auto& sprite:frame->sprites){float x{},y{};const float world[3]={sprite.position.x,sprite.position.y,sprite.position.z};if(!out->project(out->context,world,&x,&y))continue;auto item=sprite.image;item.x=x;item.y=y;if(sprite.radius>0){const auto side=sprite.position+sprite.left*sprite.radius;const float point[3]={side.x,side.y,side.z};float sx{},sy{};if(!out->project(out->context,point,&sx,&sy))continue;item.w=std::max(1.f,std::hypot(sx-x,sy-y)*2*448.f*std::max(.1f,out->aspect)/512.f);item.h=item.w;}image(item);}
   if(out->set_blend)out->set_blend(out->context,OPENRAC_OVERLAY_BLEND_ALPHA);
   for(const auto& item:frame->images)image(item);
+  // The SDK's overlay image sizes use vertical units. Convert the contact
+  // offsets into the same physical space before adding them to the dial centre.
+  const float radar_x_scale=hud_scale*512.f/(448.f*aspect);
+  for(const auto& contact:frame->radar_contacts){
+   const float size=contact.diameter*hud_scale;
+   out->image(out->context,p.radar_dot,radar_x+contact.x*radar_x_scale,
+              (radar_y+contact.y)*hud_scale,size,size,0,contact.color);
+  }
   if(!frame->waypoint.empty()){const float world[3]={frame->waypoint_position.x,frame->waypoint_position.y,frame->waypoint_position.z};float x{},y{};if(out->project(out->context,world,&x,&y)){out->rect(out->context,x-5,y-5,10,2,0xffdb70ff);out->rect(out->context,x-5,y+3,10,2,0xffdb70ff);out->rect(out->context,x-5,y-5,2,10,0xffdb70ff);out->rect(out->context,x+3,y-5,2,10,0xffdb70ff);}}
   for(const auto& rect:frame->rectangles)out->rect(out->context,rect.x,rect.y,rect.w,rect.h,rect.color);
   for(const auto& text:frame->text){const float x=text.centered?text.x-out->text_width(out->context,text.height,text.value.c_str())*.5f:text.x;out->text(out->context,x,text.y,text.height,text.color,text.value.c_str());}

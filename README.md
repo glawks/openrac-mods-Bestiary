@@ -12,7 +12,7 @@ optional independent Clank control and an electrical distance reserve on PAL.
 ## Space Voyages 0.9.0 preview — official SDK 1.42
 
 [Space Voyages](space-voyages/README.md) adds free interplanetary flight,
-asteroid fields, ship weapons and native Gemlik audio. **0.9.0-preview.3**
+asteroid fields, ship weapons and native Gemlik audio. **0.9.0-preview.4**
 targets Windows x64, the official OpenRAC development channel with public mod
 interface **1.42**, and **PAL Europe v2.00**. It uses the original ship travel hooks and stock camera, props,
 overlays and engine audio. No private bridge or replacement client is required.
@@ -24,7 +24,7 @@ on your PC; no game assets or modified client are distributed. See the
 [ship-provider API and C99 example](space-voyages/docs/SHIP_PROVIDERS.md), and
 [official SDK build guide](space-voyages/docs/OFFICIAL_SDK.md).
 
-[Download the Windows preview](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.3).
+[Download the Windows preview](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.4).
 The official PAL client completed Kerwan to Novalis, including local resource
 preparation, the native map and ship selection. See the [validation record](space-voyages/docs/VALIDATION.md).
 Atmospheric-flight and resident-station experiments are outside this preview.

@@ -1,6 +1,6 @@
 # Local game asset preparation
 
-**0.9.0-preview.3 · official SDK 1.42 stock client · Windows x64 / PAL v2.00**
+**0.9.0-preview.4 · official SDK 1.42 stock client · Windows x64 / PAL v2.00**
 
 The public Space Voyages package contains **zero Ratchet & Clank assets**.
 It ships executable/source tools and their licenses. Models, textures, fonts,

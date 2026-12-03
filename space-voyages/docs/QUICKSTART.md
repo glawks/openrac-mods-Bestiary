@@ -1,10 +1,10 @@
 # Guida rapida / Quick start
 
-**Space Voyages 0.9.0-preview.3 · Windows x64 · official public SDK 1.42**
+**Space Voyages 0.9.0-preview.4 · Windows x64 · official public SDK 1.42**
 
 [Italiano](#italiano) · [English](#english) · [Comandi / Controls](#comandi--controls)
 
-[Download the complete Windows ZIP](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.3).
+[Download the complete Windows ZIP](https://github.com/noire342/openrac-mods/releases/tag/space-voyages-v0.9.0-preview.4).
 The preview was tested from Kerwan to Novalis on the official PAL client.
 See the [validation record](VALIDATION.md) for the exact tested builds.
 
@@ -24,7 +24,7 @@ Conserva i tuoi salvataggi prima di provare una preview.
 ### Installazione e primo volo
 
 1. In **Mods → Add a mod** importa il pacchetto completo
-   `space-voyages-0.9.0-preview.3-windows-x86_64.zip`. Attiva Space Voyages e
+   `space-voyages-0.9.0-preview.4-windows-x86_64.zip`. Attiva Space Voyages e
    l'interruttore Mods del gioco. Non copiare soltanto la DLL.
 2. Lascia vuota **Scene assets folder / Cartella risorse** (`assets_directory`).
    Avvia il gioco normalmente dallo stesso profilo OpenRAC.
@@ -72,7 +72,7 @@ Keep a copy of your saves before trying a preview.
 
 ### Install and take off
 
-1. Import the complete `space-voyages-0.9.0-preview.3-windows-x86_64.zip`
+1. Import the complete `space-voyages-0.9.0-preview.4-windows-x86_64.zip`
    through **Mods → Add a mod**. Enable Space Voyages and the game's Mods switch.
    Keep the whole package rather than copying only its DLL.
 2. Leave **Scene assets folder / Cartella risorse** (`assets_directory`) empty.

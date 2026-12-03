@@ -1,6 +1,6 @@
 # Official SDK 1.42 integration
 
-The **0.9.0-preview.3 stock-client build requires public API 1.42**.
+The **0.9.0-preview.4 stock-client build requires public API 1.42**.
 It uses official ship hooks, camera, props, overlays and sound playback.
 There is no private bridge requirement. Historical API 1.20/1.31 builds and
 private SDK 1.17 builds are separate targets with different runtime contracts.

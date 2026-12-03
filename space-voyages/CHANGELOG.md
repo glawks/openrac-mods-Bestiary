@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0-preview.4 — 2026-12-03
+
+### Fixed
+
+- Restore round destination markers on the flight radar. The dial, health arc
+  and markers use the same proportions, so contacts stay inside the glass in
+  4:3, 16:9 and 16:10.
+
 ## 0.9.0-preview.3 — 2026-12-03
 
 ### Changed

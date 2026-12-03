@@ -1,6 +1,6 @@
 # Official SDK: stock-client build
 
-Space Voyages **0.9.0-preview.3** targets the official OpenRAC public mod
+Space Voyages **0.9.0-preview.4** targets the official OpenRAC public mod
 interface **1.42**, Windows x64 and **PAL Europe v2.00** (`SCES_509.16`).
 It is a normal mod using the stock client's public presentation APIs and named
 ship hooks. No private scene/audio transport, source patch or replacement

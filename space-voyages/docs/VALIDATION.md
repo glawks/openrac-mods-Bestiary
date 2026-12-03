@@ -7,6 +7,13 @@ settings and synthetic progress without a memory card. Preview.3 ships the
 extractor's native dependencies as individual files. Its download carries its
 own audit and checksums.
 
+## Preview.4 radar
+
+The public overlay regression test verifies the round sprite mask and the
+position of every contact against the radar glass in 4:3, 16:9 and 16:10.
+The runtime uses the official client overlay and the existing local resource
+caches. Neither the asset preparer nor the cache format changed in this update.
+
 ## Native PAL runs
 
 | Scenario | Observed result |

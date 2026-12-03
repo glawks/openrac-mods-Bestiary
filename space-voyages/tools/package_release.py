@@ -25,7 +25,7 @@ from urllib.parse import unquote, urlsplit
 import zipfile
 import zlib
 
-VERSION = '0.9.0-preview.3'
+VERSION = '0.9.0-preview.4'
 MOD_ID = 'space-voyages'
 SDK_COMMIT = '77eb8339821ed5ad9ee2fabf0d81b83b970126b4'
 SDK_API = '1.42'
