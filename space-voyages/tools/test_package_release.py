@@ -161,6 +161,27 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'DLL/EXE'):
             release.pe_x64(pe(False), dll=True)
 
+    def test_official_setup_python_and_local_openssl_dll_names_are_packaged(self):
+        for suffix in ('', '-x64'):
+            with self.subTest(suffix=suffix):
+                names = [f'lib{library}-3{suffix}.dll' for library in ('crypto', 'ssl')]
+                for name in names:
+                    (self.helper / '_internal' / name).write_bytes(pe(dll=True))
+                self.refresh_helper_inventory()
+                out = self.package('openssl' + suffix)
+                with zipfile.ZipFile(next(out.glob('*windows-x86_64.zip'))) as archive:
+                    report = json.loads(archive.read(release.AUDIT))
+                    for name in names:
+                        relative = release.HELPER_INTERNAL + name
+                        self.assertEqual(archive.read(relative), pe(dll=True))
+                        self.assertIn(relative, report['helper']['visible_native_files'])
+                for name in names:
+                    (self.helper / '_internal' / name).unlink()
+        (self.helper / '_internal/libcrypto-3-unsupported.dll').write_bytes(pe(dll=True))
+        self.refresh_helper_inventory()
+        with self.assertRaisesRegex(ValueError, 'unexpected files'):
+            self.package()
+
     def test_packed_native_code_hidden_resources_and_unapproved_native_names_are_rejected(self):
         launcher = self.helper / 'space-voyages-assets.exe'
         original = launcher.read_bytes()

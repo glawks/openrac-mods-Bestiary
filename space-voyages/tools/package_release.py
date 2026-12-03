@@ -100,7 +100,7 @@ LICENSE_FILES = (
     'packaging-LICENSE.BSD', 'pefile-LICENSE', 'pywin32-ctypes-LICENSE.txt')
 HELPER_NATIVE_FILES = frozenset('''
 python312.dll python3.dll VCRUNTIME140.dll VCRUNTIME140_1.dll MSVCP140.dll
-libcrypto-3-x64.dll libssl-3-x64.dll ucrtbase.dll space_native_audio_bake.exe
+libcrypto-3.dll libssl-3.dll libcrypto-3-x64.dll libssl-3-x64.dll ucrtbase.dll space_native_audio_bake.exe
 _asyncio.pyd _bz2.pyd _ctypes.pyd _decimal.pyd _elementtree.pyd _hashlib.pyd _lzma.pyd
 _multiprocessing.pyd _overlapped.pyd _queue.pyd _socket.pyd _ssl.pyd _uuid.pyd _wmi.pyd
 pyexpat.pyd select.pyd unicodedata.pyd winsound.pyd
