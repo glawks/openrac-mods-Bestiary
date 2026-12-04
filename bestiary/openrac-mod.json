@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "id": "bestiary",
+  "name": "Bestiary / Bestiario",
+  "version": "0.1.0",
+  "author": "noire342",
+  "license": "GPL-3.0-or-later",
+  "api": "1.43",
+  "description": "A native pause-menu field guide to the enemies and bosses of Ratchet & Clank.\n\nGuida ai nemici e ai boss di Ratchet & Clank, accessibile dal menu di pausa.",
+  "games": {
+    "rac1": ["pal", "ntsc"]
+  },
+  "plugin": {
+    "windows-x86_64": "lib/windows-x86_64/bestiary.dll"
+  },
+  "hooks": []
+}
