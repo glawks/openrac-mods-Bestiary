@@ -1,51 +1,51 @@
-# Fonti del Bestiario
+# Bestiary catalog and sources
 
-Il catalogo usa il censimento di 56 voci del rapporto di ricerca fornito con il progetto. I nomi italiani sono etichette redazionali. I nomi propri e i riferimenti alle missioni seguono il gioco dove riscontrabili. I testi delle schede provengono dalle colonne «Testo UI» del rapporto allegato. [Catalogo del gioco del 2002](https://ratchetandclank.fandom.com/wiki/Category:Enemies_in_Ratchet_%26_Clank_(2002_game))
+The catalog draws on the research report's enemy roster. The Italian names are editorial labels. Proper names and mission references follow the game where they can be verified. The descriptions come from the report's UI text columns. [Enemy catalog for the 2002 game](https://ratchetandclank.fandom.com/wiki/Category:Enemies_in_Ratchet_%26_Clank_(2002_game))
 
-Gli identificatori delle classi provengono dall'SDK, dalle tabelle dei piazzamenti e dai manifest estratti localmente. Il controllo ha coperto i livelli 0–18 di PAL v2.00 e NTSC-U. Un file di modello può essere presente anche se l'attore è generato durante una missione o riutilizzato da una versione dello stesso incontro. Per stabilire il ruolo si consulta anche la funzione di aggiornamento. [Catalogo delle classi RAC1](https://github.com/OpenRAC/OpenRAC/blob/sdk-v1.42.2/sdk/catalogue/rac1/classes.json) · [Lettura dei piazzamenti](https://github.com/OpenRAC/OpenRAC/blob/sdk-v1.42.2/extractor/mobys.py)
+Class IDs come from the SDK, placement tables, and locally extracted manifests. The audit covered levels 0–18 on PAL v2.00 and NTSC-U. A model file may be present even if an actor spawns during a mission or is reused in another version of the same encounter. Actor update functions help confirm their roles. [RAC1 class catalog](https://github.com/OpenRAC/OpenRAC/blob/sdk-v1.42.2/sdk/catalogue/rac1/classes.json) · [Placement table reader](https://github.com/OpenRAC/OpenRAC/blob/sdk-v1.42.2/extractor/mobys.py)
 
-## Corrispondenza con il rapporto
+## Research report cross-reference
 
-| Voce del rapporto | Scheda o comportamento | Classi usate per controllare i ritratti |
+| Report entry | Bestiary entry or behavior | Class IDs used to check portraits |
 |---|---|---|
 | Alien snapper | Alien Snapper | 1048 |
-| Alien swarmer | Alien Swarmer, chiamato `frog` nelle tabelle | 827 |
-| Amoeboid | Amoeboid, tre taglie nella stessa scheda | 572, 865, 866 |
-| Anklebiter | Anklebiter, aggiornamento `HovenTrollUpdate` | 238 |
+| Alien swarmer | Alien Swarmer, named `frog` in the tables | 827 |
+| Amoeboid | Amoeboid, three sizes in one entry | 572, 865, 866 |
+| Anklebiter | Anklebiter, updated by `HovenTrollUpdate` | 238 |
 | Axebot | Axebot | 563 |
 | Big axebot | Heavy Axebot | 217 |
 | Birdbot | Birdbot | 459 |
 | Blarg armored transport | Blarg Armed Transport | 1356 |
 | Blarg bombthrower | Blarg Bomb Thrower | 333 |
-| Blarg commander | Blarg Commander, ritratto dell'ufficiale associato all'elicottero di Hoven | 1371 |
-| Blarg destroyer | Blarg Destroyer, scontro col cannone a Batalia | 444 e parti associate |
+| Blarg commander | Blarg Commander, portrait of the officer assigned to the Hoven helicopter | 1371 |
+| Blarg destroyer | Blarg Destroyer, cannon encounter on Batalia | 444 and associated parts |
 | Blarg elite commando | Blarg Elite Commando | 638 |
-| Blarg generator | Blarg Generator, varianti di pattuglia nella stessa scheda | 455 |
-| Blarg gunner | Blarg Gunner, postazione protetta | 36, 29 |
+| Blarg generator | Blarg Generator, patrol variants share one entry | 455 |
+| Blarg gunner | Blarg Gunner, protected gun emplacement | 36, 29 |
 | Blarg heavy interceptor | Blarg Heavy Interceptor | 1417, 8 |
 | Blarg heli-commander | Blarg Heli-Commander | 631, 326, 233 |
 | Blarg paratrooper | Blarg Paratrooper | 1023 |
-| Blarg saucer | Blarg Saucer, varianti di pattuglia nella stessa scheda | 1229, 1319, 1843 |
+| Blarg saucer | Blarg Saucer, patrol variants share one entry | 1229, 1319, 1843 |
 | Blarg space commando | Blarg Space Commando | 1068, 1262 |
 | Blarg space fighter | Blarg Space Fighter | 101, 111 |
 | Blarg trooper | Blarg Trooper | 294, 427 |
 | Bolt thief | Bolt Thief | 452, 923, 1401 |
 | Bomb-o-matic | Bomb-O-Matic | 1041 |
 | Cannonball tank | Cannonball Tank | 253 |
-| Chomper | Chomper, varianti nella stessa scheda | 193, 1445 |
-| Constructo bot | Constructo Bot, il robot da cantiere armato di Aridia | 612 |
-| Dark Gadge-Bot | Dark Gadge-Bot, il gruppo ostile di Veldin | 1906 |
-| Darter | Darter, funzione di picchiata di Orxon | 1199 |
-| Electroid | Electroid, il robot ostile del prologo | 1440 |
+| Chomper | Chomper, variants share one entry | 193, 1445 |
+| Constructo bot | Constructo Bot, the armed construction robot on Aridia | 612 |
+| Dark Gadge-Bot | Dark Gadge-Bot, the hostile group on Veldin | 1906 |
+| Darter | Darter, the diving enemy on Orxon | 1199 |
+| Electroid | Electroid, the hostile robot from the prologue | 1440 |
 | Extermibot | Extermibot | 623 |
 | Extermitank | Extermitank | 625 |
-| Homing mine | Homing Mine, variante con inseguimento attivo | 1110, 1269 |
+| Homing mine | Homing Mine, the active tracking variant | 1110, 1269 |
 | Horned toad | Horned Toad | 749 |
 | Machinegun turret | Machine-Gun Turret | 30, 1126 |
 | Mine layer | Mine Layer | 578 |
 | Minibomber | Minibomber | 31 |
 | Peckbot | Peckbot | 577 |
-| PlanetBuster Maximus | PlanetBuster Maximus, bersaglio dell'incontro con la torretta | 1274, 1272, 1278 |
+| PlanetBuster Maximus | PlanetBuster Maximus, the target in the turret encounter | 1274, 1272, 1278 |
 | Plasmabot | Plasmabot | 28, 211 |
 | Psy-tcopus | Psy-tcopus | 1231 |
 | Puffoid | Puffoid | 1246 |
@@ -60,28 +60,25 @@ Gli identificatori delle classi provengono dall'SDK, dalle tabelle dei piazzamen
 | Seeker | Seeker | 52 |
 | Sentry-bot | Sentry-bot | 44 |
 | Sharkigator | Sharkigator | 1059, 35 |
-| Test dummy | Gadgetron Test Bot, tre configurazioni d'arma in una scheda | 541 |
+| Test dummy | Gadgetron Test Bot, three weapon configurations in one entry | 541 |
 | Toxic crab | Toxic Crab | 1202 |
-| Ultra-Mech Unlimited | Ultra-Mech Unlimited, scontro con Clank gigante | 491 |
+| Ultra-Mech Unlimited | Ultra-Mech Unlimited, the Giant Clank encounter | 491 |
 
-Il rapporto annuncia 56 voci. L'elenco nominale nel testo ne enumera 55, tutte riportate nella tabella. Il catalogo aggiunge anche gli incontri di Alien Queen (1051), Snagglebeast (1106), Qwark (388) e Drek (1422), oltre a velivoli di missione, la pianta lanciabombe e le difese mobili. [Riepilogo strategico storico](https://gamefaqs.gamespot.com/ps2/561107-ratchet-and-clank/faqs/20971)
+The report states a total of 56 entries and lists 55 by name. All 55 appear in the table. The catalog also includes the Alien Queen (1051), Snagglebeast (1106), Qwark (388), and Drek (1422) encounters, along with mission aircraft, the Bomb Plant, and mobile defenses. [Contemporary strategy guide](https://gamefaqs.gamespot.com/ps2/561107-ratchet-and-clank/faqs/20971)
 
-## Riscontri che cambiano la classificazione
+## Classification notes
 
-- Il Commando di Batalia (1130) è un personaggio di dialogo. Il Blarg Commander della scheda ha un proprio modello che su Hoven viene creato e collegato all'elicottero. [Dialogo del Commando di Batalia](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l08_batalia/commando_deserter_and_effects.c#L1206) · [Meccanica del Blarg Commander](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/shared/blarg_commander.c#L101)
-- Il Dark Gadge-Bot ha un aggiornamento ostile a Veldin (1906). I normali Gadget-bot di Clank sono aiutanti. Il nome di classe `gadgebot` è condiviso. [Aggiornamento dell'unità ostile](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l18_veldin2/deplanetizer_and_gadgebots.c#L929)
-- Il robot da cantiere di Aridia spara agli intrusi. Il Darter di Orxon ha una logica di picchiata distinta dai rettili volanti di sfondo. Il Test Dummy usa lo stesso identificatore per i tre comportamenti. [Robot da cantiere](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l02_aridia/sand_shark.c#L1392) · [Darter](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l10_orxon/platforms_doors_and_bombthrower.c#L2760) · [Test Dummy](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l16_kalebo3/test_dummies_and_conveyors.c#L1036)
-- Nella scheda delle mine contano solo le varianti con inseguimento. Tra le difese mobili del catalogo, il Ragno laser rappresenta il crawler nelle sezioni di raffreddamento. Binari, barriere, treni, mine fisse, bersagli di abilità non aggressivi e veicoli inerti restano elementi dell'ambiente.
-- Le schede raggruppano le parti, gli attori e le fasi di ogni scontro. Per Qwark e Drek si usa il modello del pilota (447 e 1249), con lo scafo centrale e il mech come alternative. Per il PlanetBuster e il cacciatorpediniere si usa il modello dello scafo centrale, mentre le parti mobili sono montate dal gioco. [Caccia di Qwark](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l13_gemlik/qwark_starfighter_and_forcefield.c#L585) · [PlanetBuster](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l12_hoven/reservoir_turret_planetbuster.c#L2069) · [Scontro con Drek](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l18_veldin2/drek_boss_fight.c)
+- The Batalia Commando (1130) serves as a dialogue character. The Blarg Commander in the Bestiary uses a separate model that the game spawns and attaches to the helicopter on Hoven. [Batalia Commando dialogue](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l08_batalia/commando_deserter_and_effects.c#L1206) · [Blarg Commander behavior](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/shared/blarg_commander.c#L101)
+- The Dark Gadge-Bot uses a hostile update function on Veldin (1906). Clank's ordinary Gadget-bots act as helpers. Both use the `gadgebot` class name. [Hostile unit update function](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l18_veldin2/deplanetizer_and_gadgebots.c#L929)
+- The Aridia construction robot fires at intruders. The Orxon Darter has its own dive behavior, separate from the flying reptiles in the background. The Test Dummy uses one ID for all three behaviors. [Construction robot](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l02_aridia/sand_shark.c#L1392) · [Darter](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l10_orxon/platforms_doors_and_bombthrower.c#L2760) · [Test Dummy](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l16_kalebo3/test_dummies_and_conveyors.c#L1036)
+- The Homing Mine entry covers tracking variants. The Laser Spider entry represents the crawler in the cooling sections. Rails, barriers, trains, stationary mines, passive skill targets, and inactive vehicles are environment objects.
+- Each encounter gets a single entry for its parts, actors, and phases. The Qwark and Drek portraits use the pilot models (447 and 1249), with the central hull and mech as fallbacks. The PlanetBuster and the Destroyer use their central hull models. The game attaches their moving parts at runtime. [Qwark's starfighter](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l13_gemlik/qwark_starfighter_and_forcefield.c#L585) · [PlanetBuster](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l12_hoven/reservoir_turret_planetbuster.c#L2069) · [Drek encounter](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l18_veldin2/drek_boss_fight.c)
 
-## Provenienza dei testi in gioco
+## Sources for in-game descriptions
 
-La colonna italiana riproduce i testi UI di `deep-research-report.md` parola per parola.
-Per PlanetBuster Maximus e Ultra-Mech Unlimited è stata scelta la riga della tabella dei boss.
-Le 59 schede corrispondenti hanno una traduzione inglese fedele allo stesso testo.
-Per le quattro schede senza testo UI nel rapporto il riquadro resta vuoto.
+The Italian descriptions reproduce the UI text of `deep-research-report.md` word for word. The PlanetBuster Maximus and Ultra-Mech Unlimited descriptions come from the boss table. The English descriptions translate the same 59 passages. Four description panels are blank because the report provides no UI text for those entries.
 
-| ID | Voce del rapporto | Riga del testo UI |
+| ID | Report entry | UI text line |
 |---|---|---|
 | `horned-toad` | Horned toad | 85 |
 | `electroid` | Electroid | 81 |

@@ -9,7 +9,7 @@ Skill Points: RetroAchievements brings the achievement set into the native
 Skill Points menu. Cinematic Journeys prevents accidental cutscene skipping. Clank Unleashed adds
 optional independent Clank control and an electrical distance reserve on PAL.
 
-## Bestiario / Bestiary 0.2.0 preview
+## Bestiary 0.2.0 preview
 
 The native pause menu adds a single illustrated list of 63 enemies and bosses.
 The Italian and English descriptions can be edited in JSON.
