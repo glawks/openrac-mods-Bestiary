@@ -47,7 +47,7 @@ Dal progetto principale, con CMake, compilatore C++20 e SDK 1.3.0:
 
 ```sh
 python tools/fetch_sdk.py
-cmake -S . -B build-salvage -DBUILD_ROBOT_SALVAGE=ON -DBUILD_ARSENAL_COMPAT=ON -DBUILD_REVOLVERATOR=OFF -DBUILD_WEAPON_XP=OFF -DBUILD_SKILL_POINTS_RA=OFF -DBUILD_CINEMATIC_JOURNEYS=OFF -DBUILD_TESTING=ON
+cmake -S . -B build-salvage -DBUILD_ROBOT_SALVAGE=ON -DBUILD_ARSENAL_COMPAT=ON -DBUILD_REVOLVERATOR=OFF -DBUILD_WEAPON_XP=OFF -DBUILD_CINEMATIC_JOURNEYS=OFF -DBUILD_TESTING=ON
 cmake --build build-salvage --config Release --parallel
 ctest --test-dir build-salvage -C Release --output-on-failure
 ```

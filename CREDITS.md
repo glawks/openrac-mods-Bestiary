@@ -9,24 +9,15 @@ Maintained by **[noire342](https://github.com/noire342)**.
 - **Insomniac Games / Sony:** Ratchet & Clank, its characters, original art,
   animations, sound and the original drill model used as a restoration reference.
   Those assets remain the property of their respective owners.
-- **Gollawiz, zizom and Fridge:** the RetroAchievements R&C1
-  [achievement set 3070](https://retroachievements.org/game/3070), retained with
-  per-achievement author credits and source provenance in `skill-points-ra/data`.
-- **RetroAchievements/rcheevos contributors:** the pinned MIT-licensed rules
-  evaluator, with the original license retained in `skill-points-ra/vendor/rcheevos`.
+- **Gollawiz, zizom and Fridge:** the original [RetroAchievements R&C1 set](https://retroachievements.org/game/3070).
+- **RetroAchievements/rcheevos contributors:** the MIT-licensed evaluator used by the withdrawn Skill Points builds.
 - **Tsuda Kageyu and HDE contributors:** MinHook 1.3.4, pinned unmodified source
   with its original BSD notices; used by the exact-build stock-client provider.
 - **Revolverator ammunition model:** generated with **AI assistance** from an
   original procedural mesh and texture recipe. It is new mod art; it is not an
   extracted game asset or an original Insomniac design.
 
-Earlier private Golden art used an **AI-assisted recolour** of the original drill atlas,
-using the original Gold weapon palette as a reference. Its original artwork
-belongs to Insomniac Games / Sony; the software GPL does not relicense that art.
-See [Golden texture provenance](revolverator/assets/golden/README.md).
-Revolverator 0.3.3 ships no such atlas: its authored colour recipe transforms
-the player's native texture locally. Its original ammunition model/texture
-remain the only distributed weapon art and retain their AI-assistance disclosure.
+The historical Golden recolour was derived from the game's drill atlas. It was withdrawn from distribution. Current Revolverator builds generate the Golden finish from the player's own local files. [Golden texture provenance](revolverator/assets/golden/README.md).
 
 The Revolverator is a community reconstruction. Its proposed behavior and reused
 native animations should not be presented as recovered, complete original game

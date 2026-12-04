@@ -43,17 +43,6 @@ The old 0.6.3-arsenal binary is not the PAL-fixed companion; stable 0.6.1 remain
 available separately for standalone use. Damage/capacity bonuses default off.
 See [XP PAL coverage](../weapon-xp/docs/PAL.md) for exact native scope.
 
-## Skill Points: RetroAchievements
-
-Add the repository root in Mods or import
-`skill-points-ra-0.1.3-windows-x86_64.zip` from its release. Enable the mod and
-use Pause → Goodies → Skill Points (Italian: Pausa → Premi → Punti stile).
-Goodies is available directly below Options from the beginning of the campaign.
-The Kerwan timed obstacle challenge defaults off; enable it in the mod settings
-to include all 178 achievements instead of the default 177. Existing unlocks
-remain in the separate local profile. No login is required and nothing is
-submitted to RetroAchievements. This release supports NTSC-U only.
-
 ## Cinematic Journeys
 
 Add the repository root in Mods or import

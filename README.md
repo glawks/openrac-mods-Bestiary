@@ -5,8 +5,7 @@
 My Ratchet & Clank mods for the native OpenRAC port. Revolverator adds a separate
 weapon alongside the original Walloper, with native menus, 20 rounds and its own
 progress. Weapon Experience adds ten persistent weapon levels.
-Skill Points: RetroAchievements brings the achievement set into the native
-Skill Points menu. Cinematic Journeys prevents accidental cutscene skipping. Clank Unleashed adds
+Cinematic Journeys prevents accidental cutscene skipping. Clank Unleashed adds
 optional independent Clank control and an electrical distance reserve on PAL.
 
 ## Bestiary 0.2.1 preview
@@ -61,22 +60,15 @@ Use **official OpenRAC 0.10.0**, Windows x64, and your own **PAL Europe v2.00 / 
 
 This is a preview tested in Aridia and Novalis, not a full-campaign certification. It includes no disc artwork or audio and needs no engine patch. See [controls, settings and building](clank-unleashed/README.md) and [validation scope](clank-unleashed/docs/validation-pal-0.10.0.md).
 
-## Install Skill Points and Cinematic Journeys
+## Install Cinematic Journeys
 
 Add [this repository](https://github.com/noire342/openrac-mods) in the launcher's
-Mods page, select the mod, install it and enable it. Local ZIP import is also
-available through the individual releases:
+Mods page or import the ZIP. Cinematic Journeys protects cutscenes, keeps the
+L1+L2+R1+R2+Start skip and adds an optional minimum flight time. The Windows build
+was tested on OpenRAC 0.10.0 NTSC-U. [Cinematic Journeys 0.1.1](https://github.com/noire342/openrac-mods/releases/tag/cinematic-journeys-v0.1.1)
 
-| Mod | Download | Behavior and scope |
-|---|---|---|
-| [Skill Points: RetroAchievements](skill-points-ra/README.md) | [0.1.3 Windows x64](https://github.com/noire342/openrac-mods/releases/tag/skill-points-ra-v0.1.3) | NTSC-U; 178 offline achievements integrated into Pause → Goodies → Skill Points; Kerwan timed challenge off by default, giving 177 active |
-| [Cinematic Journeys](cinematic-journeys/README.md) | [0.1.1 Windows x64](https://github.com/noire342/openrac-mods/releases/tag/cinematic-journeys-v0.1.1) | Protects cutscenes; deliberate skip with L1+L2+R1+R2+Start; configurable 5-second minimum flight; NTSC-U tested, PAL adapter included but not tested in-game |
-
-These two standalone mods are verified on the official **OpenRAC 0.10.0 Windows NTSC-U** client. See [the exact compatibility evidence](docs/validation/openrac-0.10.0.json). They need no modified OpenRAC client. Skill Points works offline without
-an account or server submissions. It stores its own progress independently from
-the game's memory cards. Load it after other level-loading hooks, including XP,
-if managing `plugins.json` by hand. Full details and validation limits are in the
-module READMEs and [validation notes](docs/VALIDATION.md).
+Skill Points downloads are withdrawn pending permission for the RetroAchievements
+trigger data. [RetroAchievements terms](https://retroachievements.org/terms)
 
 ## Install Rotatore / Revolverator 0.4.9
 
@@ -127,7 +119,6 @@ for installation and controls.
 |---|---|---|
 | [Revolverator](revolverator/README.md) | 0.4.9, PAL reference | Additional weapon, charge-gated throws, drill heat, Gold upgrade, contact sparks and API v3 |
 | [Weapon Experience](weapon-xp/README.md) | [0.7.0 Windows x64](https://github.com/noire342/openrac-mods/releases/tag/weapon-xp-v0.7.0) | Persistent weapon levels with an API for custom rules, names and level effects |
-| [Skill Points: RetroAchievements](skill-points-ra/README.md) |0.1.3 | Native menu, offline rules and read-only/event C API v1 |
 | [Cinematic Journeys](cinematic-journeys/README.md) |0.1.1 | Cutscene protection and configurable original flight animation |
 | [Clank Unleashed](clank-unleashed/README.md) |0.1.0-preview.5 PAL | Independent native Clank control, Gadgebot wheel and optional electrical reserve |
 | [Recupero componenti](robot-salvage/README.md) |0.1.0 development source | Physical robot fragments, native collection inventory and C API v1; release validation in progress |

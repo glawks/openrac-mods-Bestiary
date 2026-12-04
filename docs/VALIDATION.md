@@ -60,8 +60,8 @@ recheck. None of these scoped Novalis checks certifies every weapon, planet,
 language, complete campaign, boss fight or arbitrary mod combination. Host
 Linux builds do not establish native Linux gameplay compatibility.
 
-The catalog retains four IDs. Skill Points and Cinematic Journeys source,
-native receipts and published artifacts remain unchanged by this integration.
+These receipts record the configuration tested at the time. The current
+catalog lists the mods available for download.
 
 ## Historical 0.2 self-contained native package
 

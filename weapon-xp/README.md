@@ -120,7 +120,7 @@ SDK. These commands build this mod and its tests.
 
 ```text
 python tools/fetch_sdk.py
-cmake -S . -B build-xp -DCMAKE_BUILD_TYPE=Release -DBUILD_WEAPON_XP=ON -DBUILD_SKILL_POINTS_RA=OFF -DBUILD_CINEMATIC_JOURNEYS=OFF
+cmake -S . -B build-xp -DCMAKE_BUILD_TYPE=Release -DBUILD_WEAPON_XP=ON -DBUILD_CINEMATIC_JOURNEYS=OFF
 cmake --build build-xp --config Release
 ctest --test-dir build-xp -C Release --output-on-failure
 ```

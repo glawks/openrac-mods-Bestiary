@@ -5,8 +5,8 @@ param(
     [Parameter(Mandatory)][string]$InstalledData,
     [Parameter(Mandatory)][string]$BuildRoot,
     [Parameter(Mandatory)][string]$OutputRoot,
-    [ValidateSet('points','points-kerwan','movie-start','movie-chord','flight')]
-    [string]$Scenario='points',
+    [ValidateSet('movie-start','movie-chord','flight')]
+    [string]$Scenario='movie-start',
     [int]$Frames=6000
 )
 $ErrorActionPreference='Stop'
@@ -20,15 +20,12 @@ foreach($part in @('data','cards','local','shots','plugins')){
 }
 New-Item -ItemType Junction -Path "$qa/data/iso_data" -Target "$installed/iso_data" | Out-Null
 $mods=@()
-$components=@(@('skill-points-ra','skill_points_ra'),@('cinematic-journeys','cinematic_journeys'))
-if($Scenario -like 'points*'){$components+=,@('skill-points-qa','skill_points_qa')}
+$components=@(,@('cinematic-journeys','cinematic_journeys'))
 if($Scenario -eq 'flight'){$components+=,@('cinematic-qa','cinematic_qa')}
 foreach($component in $components){
     $id=$component[0]; $target=$component[1]
     Copy-Item -LiteralPath "$build/package/$target" -Destination "$qa/plugins/$id" -Recurse
-    $config=if($id -eq 'skill-points-ra'){
-        @{profile='compatibility-010';notifications=$true;kerwan_time_trial=($Scenario -eq 'points-kerwan')}
-    }elseif($id -eq 'cinematic-journeys'){
+    $config=if($id -eq 'cinematic-journeys'){
         @{protect_scenes=$true;minimum_flight_seconds=5.0}
     }else{@{}}
     $mods+=@{id=$id;enabled=$true;settings=$config}
@@ -46,16 +43,6 @@ foreach($arg in @('--data',"$qa/data",'--levels',"$installed/port/ntsc",'--plugi
 }
 if($Scenario -notlike 'movie-*'){$start.ArgumentList.Add('--skip-movies')}
 $press='100:4000:5,k30:8:5'
-if($Scenario -like 'points*'){
-    $presses=@($press,'c180:8:5')
-    for($i=0;$i -lt 6;$i++){$presses+=('c'+(280+$i*30)+':40:3')}
-    $presses+=@('c540:4000:3','c660:4000:3')
-    for($i=0;$i -lt 35;$i++){$presses+=('c'+(730+$i*15)+':40:3')}
-    $presses+=@('c1360:1000:3','c1440:1000:3','c1520:8:3','c1600:8:3')
-    $press=$presses -join ','
-    $start.Environment['SP_QA_PAUSE']='1'
-    $start.Environment['SP_QA_GRANT']='1'
-}
 if($Scenario -like 'movie-*'){
     $presses=@('100:4000:5')
     $mask=if($Scenario -eq 'movie-chord'){'f08'}else{'8'}
@@ -63,7 +50,7 @@ if($Scenario -like 'movie-*'){
     $press=$presses -join ','
 }
 $start.Environment['OPENRAC_PRESS']=$press
-$start.Environment['OPENRAC_CONTROL_FRAMES']=if($Scenario -like 'points*'){'1800'}elseif($Scenario -eq 'flight'){'1800'}else{'120'}
+$start.Environment['OPENRAC_CONTROL_FRAMES']=if($Scenario -eq 'flight'){'1800'}else{'120'}
 $start.Environment['LOCALAPPDATA']="$qa/local"
 $start.Environment['OPENRAC_DIRECT']='1'
 $start.Environment['OPENRAC_GL_API']='vulkan'
