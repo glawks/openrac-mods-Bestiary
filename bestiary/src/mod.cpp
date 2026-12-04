@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "catalog.hpp"
+#include "locale.hpp"
 #include "portraits.hpp"
 #include "../../shared/owned-model-raster/raster.hpp"
 
@@ -21,27 +22,42 @@ namespace {
 
 namespace fs = std::filesystem;
 
-fs::path cache_dir(const openrac_api& api) {
+fs::path plugins_dir(const openrac_api& api) {
     std::array<char, 4096> path{};
     if (api.plugins_folder(path.data(), static_cast<std::uint32_t>(path.size())) <= 0) {
         return {};
     }
-    return owned_model_raster::utf8_path(path.data()).parent_path() / "bestiary-cache" /
-           api.version;
+    return owned_model_raster::utf8_path(path.data());
+}
+
+fs::path cache_dir(const fs::path& plugins, std::string_view version) {
+    return plugins.empty() ? fs::path{} : plugins.parent_path() / "bestiary-cache" / version;
+}
+
+LocalePaths locale_paths(const openrac_api& api, openrac_mod* mod, const fs::path& plugins) {
+    const char* data = api.data_dir != nullptr ? api.data_dir(mod) : nullptr;
+    return {
+        plugins.empty() ? fs::path{} : plugins / "bestiary" / "locales",
+        data == nullptr || *data == '\0' ? fs::path{}
+                                         : owned_model_raster::utf8_path(data) / "locales",
+    };
 }
 
 class Bestiary {
   public:
-    Bestiary(const openrac_api& api, openrac_mod* mod)
-        : api_(api), mod_(mod),
-          portraits_(owned_model_raster::levels_for_process(api.version), cache_dir(api)) {}
+    Bestiary(const openrac_api& api, openrac_mod* mod, const fs::path& plugins)
+        : api_(api), mod_(mod), paths_(locale_paths(api, mod, plugins)),
+          portraits_(owned_model_raster::levels_for_process(api.version),
+                     cache_dir(plugins, api.version)) {}
 
     void load() {
         list_ = api_.ui_page(mod_, OPENRAC_UI_LONG_LIST, dispatch, this);
-        if (list_ < 0 ||
-            api_.ui_pause_root_item(mod_, "Bestiary", "Bestiario", list_) != OPENRAC_HOOK_OK ||
-            api_.ui_pause_preview(mod_, list_, -1) != OPENRAC_HOOK_OK) {
+        if (list_ < 0) {
             throw std::runtime_error("OpenRAC could not register the Bestiary's native pause page");
+        }
+        reload_locale(true);
+        if (api_.ui_pause_preview(mod_, list_, -1) != OPENRAC_HOOK_OK) {
+            throw std::runtime_error("OpenRAC could not register the Bestiary's portrait pane");
         }
         show_list();
     }
@@ -56,14 +72,25 @@ class Bestiary {
         }
     }
 
-    std::string_view label(std::string_view en, std::string_view it) const {
-        return italian_ ? it : en;
-    }
-
-    void update_language() {
-        char code[3] = {};
-        api_.game_language(code, sizeof(code));
-        italian_ = std::string_view(code) == "it";
+    void reload_locale(bool registering = false) {
+        std::array<char, 32> game_language{};
+        api_.game_language(game_language.data(), static_cast<std::uint32_t>(game_language.size()));
+        const char* setting =
+            api_.setting_string != nullptr ? api_.setting_string(mod_, "language") : nullptr;
+        const auto key = choose_language(setting != nullptr ? setting : "", game_language.data());
+        const std::string old_title = locale_.title;
+        locale_ = load_locale(paths_, key);
+        for (const auto& warning : locale_.warnings) {
+            api_.log(mod_, OPENRAC_LOG_WARN, warning.c_str());
+        }
+        if (registering || locale_.title != old_title) {
+            const auto code =
+                api_.ui_pause_root_item(mod_, locale_.title.c_str(), locale_.title.c_str(), list_);
+            if (code != OPENRAC_HOOK_OK && (registering || code != OPENRAC_HOOK_TOO_LATE)) {
+                throw std::runtime_error(
+                    "OpenRAC could not register the Bestiary's localized pause entry");
+            }
+        }
     }
 
     void set(std::string_view title, const std::vector<std::string>& rows) {
@@ -85,7 +112,6 @@ class Bestiary {
     }
 
     void show_list() {
-        update_language();
         entries_.clear();
         for (const Entry& entry : catalog()) {
             entries_.push_back(&entry);
@@ -102,78 +128,20 @@ class Bestiary {
             if (a_first != b_first) {
                 return a_first < b_first;
             }
-            return label(a->name_en, a->name_it) < label(b->name_en, b->name_it);
+            return locale_.entry(a->id).name < locale_.entry(b->id).name;
         });
 
         std::vector<std::string> rows;
         rows.reserve(entries_.size());
         for (const Entry* entry : entries_) {
-            rows.emplace_back(label(entry->name_en, entry->name_it));
+            rows.push_back(locale_.entry(entry->id).name);
         }
-        set(label("Bestiary", "Bestiario"), rows);
+        set(locale_.title, rows);
         const auto previous = std::find(entries_.begin(), entries_.end(), last_entry_);
         const int desired =
             previous == entries_.end() ? 0 : static_cast<int>(previous - entries_.begin());
         const int cursor = api_.ui_cursor(mod_, list_, desired);
         update_highlight(cursor, true);
-    }
-
-    std::string planets(const Entry& entry) const {
-        std::vector<std::string_view> visited;
-        for (const int level : entry.levels) {
-            const auto name = planet_name(level);
-            if (name.empty() || std::find(visited.begin(), visited.end(), name) != visited.end()) {
-                continue;
-            }
-            visited.emplace_back(name);
-        }
-        if (visited.empty()) {
-            return {};
-        }
-        std::string detail;
-        for (const auto name : visited) {
-            if (name != visited.front()) {
-                detail += ", ";
-            }
-            detail += name;
-        }
-        return detail;
-    }
-
-    std::string_view planet_name(int level) const {
-        if (italian_) {
-            switch (level) {
-            case 6:
-                return "Stazione Blarg";
-            case 13:
-                return "Base Gemlik";
-            case 17:
-                return "Flotta di Drek";
-            case 18:
-                return "Veldin (finale)";
-            }
-        }
-        const char* name = api_.level_name(level);
-        return name != nullptr ? name : "";
-    }
-
-    std::string entry_article(const Entry& entry) const {
-        std::string article;
-        const auto section = [&](std::string_view heading, std::string_view body) {
-            if (body.empty()) {
-                return;
-            }
-            if (!article.empty()) {
-                article += '\n';
-            }
-            article.append(heading);
-            article += '\t';
-            article.append(body);
-        };
-        section(label("Behavior", "Comportamento"), label(entry.summary_en, entry.summary_it));
-        section(label("Planets", "Pianeti"), planets(entry));
-        section(label("Tip", "Consiglio"), label(entry.tip_en, entry.tip_it));
-        return article;
     }
 
     void update_highlight(int cursor, bool refresh_article = false) {
@@ -189,8 +157,10 @@ class Bestiary {
         } else if (!refresh_article) {
             return;
         }
-        const auto article = entry_article(*entry);
-        if (api_.ui_pause_article(mod_, list_, article.c_str()) != OPENRAC_HOOK_OK) {
+        const auto& article = locale_.entry(entry->id).description;
+        // A blank card still uses the description panel and its Back-only footer.
+        if (api_.ui_pause_article(mod_, list_, article.empty() ? " " : article.c_str()) !=
+            OPENRAC_HOOK_OK) {
             throw std::runtime_error("OpenRAC could not display the Bestiary article");
         }
     }
@@ -236,6 +206,7 @@ class Bestiary {
             return;
         }
         if (event.kind == OPENRAC_UI_SHOW) {
+            reload_locale();
             show_list();
         } else if (event.kind == OPENRAC_UI_FRAME) {
             update_highlight(event.cursor);
@@ -249,13 +220,14 @@ class Bestiary {
 
     const openrac_api& api_;
     openrac_mod* mod_;
+    const LocalePaths paths_;
+    Locale locale_;
     Portraits portraits_;
     std::vector<const Entry*> entries_;
     const Entry* last_entry_ = nullptr;
     const Entry* portrait_entry_ = nullptr;
     int list_ = -1;
     int image_ = -1;
-    bool italian_ = false;
 };
 
 std::unique_ptr<Bestiary> bestiary;
@@ -264,7 +236,7 @@ std::unique_ptr<Bestiary> bestiary;
 } // namespace bestiary
 
 extern "C" {
-OPENRAC_MOD_DEFINE("bestiary", "0.1.0")
+OPENRAC_MOD_DEFINE("bestiary", "0.2.0")
 }
 
 extern "C" OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod) {
@@ -279,7 +251,8 @@ extern "C" OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openr
             (std::string_view(api->version) != "pal" && std::string_view(api->version) != "ntsc")) {
             throw std::runtime_error("Bestiary supports Ratchet & Clank PAL v2.00 and NTSC-U");
         }
-        auto instance = std::make_unique<bestiary::Bestiary>(*api, mod);
+        auto instance =
+            std::make_unique<bestiary::Bestiary>(*api, mod, bestiary::plugins_dir(*api));
         instance->load();
         bestiary::bestiary = std::move(instance);
         return 0;

@@ -13,9 +13,6 @@ struct Model {
 
 struct Entry {
     std::string_view id;
-    std::string_view name_en, name_it;
-    std::string_view summary_en, summary_it;
-    std::string_view tip_en, tip_it;
     bool boss;
     std::span<const int> levels;
     std::span<const Model> models;

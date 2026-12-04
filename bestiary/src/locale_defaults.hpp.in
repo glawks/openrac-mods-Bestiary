@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+namespace bestiary::locale_defaults {
+inline constexpr unsigned char en[] = {@locale_en_bytes@};
+inline constexpr unsigned char it[] = {@locale_it_bytes@};
+}

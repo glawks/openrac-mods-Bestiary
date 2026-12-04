@@ -1,0 +1,259 @@
+{
+  "ui": {
+    "title": "Bestiary"
+  },
+  "entries": {
+    "horned-toad": {
+      "name": "Horned Toad",
+      "description": "Simple Veldin wildlife with a particularly strong determination to bite the local mechanic."
+    },
+    "electroid": {
+      "name": "Electroid",
+      "description": "A small electrical robot sent to retrieve Clank. Its arrest protocol involves quite a few volts."
+    },
+    "birdbot": {
+      "name": "Birdbot",
+      "description": "A small flying automaton from Novalis. Don't mistake it for a Peckbot. The game engine never does."
+    },
+    "peckbot": {
+      "name": "Peckbot",
+      "description": "A mechanical bird that has turned its beak into an offensive tool."
+    },
+    "amoeboid": {
+      "name": "Amoeboid",
+      "description": "A living mass that turns every takedown into a smaller problem... twice."
+    },
+    "sand-shark": {
+      "name": "Sand Shark",
+      "description": "An underground predator from Aridia that emerges from the sand already angry."
+    },
+    "sand-shark-nest": {
+      "name": "Sand Shark Nest",
+      "description": "Taking out the sharks while leaving the nest intact only puts off the problem."
+    },
+    "constructorbot": {
+      "name": "Constructo Bot",
+      "description": "A construction automaton that apparently took Ratchet for demolition material."
+    },
+    "robot-dog": {
+      "name": "Robomutt",
+      "description": "A robotic dog with a simple routine. Find the intruder, reach the intruder, bite the intruder."
+    },
+    "blarg-generator": {
+      "name": "Blarg Generator",
+      "description": "It fights and keeps manufacturing new problems until someone shuts the factory down."
+    },
+    "mine-layer": {
+      "name": "Mine Layer",
+      "description": "It prefers to let the ground do the arguing with Ratchet in its place."
+    },
+    "blarg-commander": {
+      "name": "Blarg Commander",
+      "description": "Better armed than the rank and file, this Blarg soldier is smart enough to keep his distance."
+    },
+    "blarg-gunship": {
+      "name": "Blarg Heli-Commander",
+      "description": "A flying commander that combines mobility with sustained bursts of fire."
+    },
+    "sawbot": {
+      "name": "Sawbot",
+      "description": "An industrial saw with legs, autonomy and no safety training."
+    },
+    "woodcut-bot": {
+      "name": "Axebot",
+      "description": "Work machinery repurposed into a very sharp opinion on the subject of intruders."
+    },
+    "big-axebot": {
+      "name": "Heavy Axebot",
+      "description": "The Axebot philosophy, applied with more metal and a decidedly less reassuring axe."
+    },
+    "blarg-trooper": {
+      "name": "Blarg Trooper",
+      "description": "Drek's standard infantry. Cheap, armed and surprisingly numerous."
+    },
+    "extermibot": {
+      "name": "Extermibot",
+      "description": "A pest control machine with a rather poor grasp of the difference between pests and Lombaxes."
+    },
+    "extermitank": {
+      "name": "Extermitank",
+      "description": "When an Extermibot isn't enough, Blackwater City apparently adds tank treads."
+    },
+    "sharkigator": {
+      "name": "Sharkigator",
+      "description": "In the water it's at the top of the food chain. Ratchet would do well to remember that."
+    },
+    "alien-snapper": {
+      "name": "Alien Snapper",
+      "description": "A bulky predator bred in Blarg facilities. It closes in with little ceremony and lets its teeth do the talking."
+    },
+    "alien-swarmer": {
+      "name": "Alien Swarmer",
+      "description": "A small Blarg experiment that makes up for its size by attacking in packs."
+    },
+    "space-commando": {
+      "name": "Blarg Space Commando",
+      "description": "A commando equipped for space installations and for keeping Ratchet at a distance."
+    },
+    "bombomatic": {
+      "name": "Bomb-O-Matic",
+      "description": "A machine designed around a simple principle. Wherever there's an empty space, put an explosion in it."
+    },
+    "homing-mine": {
+      "name": "Homing Mine",
+      "description": "A mine that solved the biggest drawback of mines: having to wait for someone to step on them."
+    },
+    "machine-turret": {
+      "name": "Machine-Gun Turret",
+      "description": "An automated emplacement with more ammunition than patience."
+    },
+    "scoutbot": {
+      "name": "Scoutbot",
+      "description": "A light scout. Fragile, quick and much more aggressive than its name suggests."
+    },
+    "bomb-thrower": {
+      "name": "Blarg Bomb Thrower",
+      "description": "A cautious grenadier who prefers to send his bombs to meet Ratchet in his place."
+    },
+    "paratrooper": {
+      "name": "Blarg Paratrooper",
+      "description": "Blarg infantry that likes to arrive from above and start bombing before introducing itself."
+    },
+    "bomber-tank": {
+      "name": "Cannonball Tank",
+      "description": "A Blarg tank that settles arguments with cannonballs."
+    },
+    "blarg-destroyer": {
+      "name": "Blarg Destroyer",
+      "description": "A heavy attack ship built to turn a fortress into an urban planning problem."
+    },
+    "bolt-thief": {
+      "name": "Bolt Thief",
+      "description": "It's more interested in lightening your wallet than killing you. For Ratchet, that's almost worse."
+    },
+    "seeker": {
+      "name": "Seeker",
+      "description": "A little pursuer that considers direct contact a perfectly valid form of explosion."
+    },
+    "chomper": {
+      "name": "Chomper",
+      "description": "A robot built for biting. It has few functions, and they all center on the jaw."
+    },
+    "bomb-plant": {
+      "name": "Bomb Plant",
+      "description": ""
+    },
+    "screamer": {
+      "name": "Screamer",
+      "description": "The danger is in its scream and in whatever that scream manages to wake up."
+    },
+    "darter": {
+      "name": "Darter",
+      "description": "A flying predator that turns altitude into speed and speed into pain."
+    },
+    "toxic-crab": {
+      "name": "Toxic Crab",
+      "description": "One of the less inviting products of Orxon's toxic ecosystem."
+    },
+    "blarg-saucer": {
+      "name": "Blarg Saucer",
+      "description": "A Blarg flying saucer for places where a regular ground patrol wouldn't be annoying enough."
+    },
+    "psytcopus": {
+      "name": "Psy-tcopus",
+      "description": "A tentacled creature from the waters of Pokitaru with a terrible idea of tourist hospitality."
+    },
+    "puffoid": {
+      "name": "Puffoid",
+      "description": "A self-propelled ball of spikes that shows just how badly the resort needs a biologist."
+    },
+    "pollution-tanker": {
+      "name": "Pollution Tanker",
+      "description": ""
+    },
+    "anklebiter": {
+      "name": "Anklebiter",
+      "description": "Low, fast and exactly the right height for Ratchet's ankles."
+    },
+    "robosquawker": {
+      "name": "Robosquawker",
+      "description": "A mechanical bird in the Blarg security force, small enough to be underestimated."
+    },
+    "gemlik-turret": {
+      "name": "Blarg Gunner",
+      "description": "A sustained-fire specialist posted wherever the base needs plenty of bullets and few questions."
+    },
+    "blarg-space-fighter": {
+      "name": "Blarg Space Fighter",
+      "description": "A light Blarg orbital defense fighter."
+    },
+    "heavy-interceptor": {
+      "name": "Blarg Heavy Interceptor",
+      "description": "A heavyweight Blarg interceptor designed to control the airspace above the city."
+    },
+    "plasmabot": {
+      "name": "Plasmabot",
+      "description": "An electrical automaton that makes a safe distance a matter of good insulation."
+    },
+    "minibomber": {
+      "name": "Minibomber",
+      "description": "A compact bomber. Less chassis, same explosive philosophy."
+    },
+    "sentrybot": {
+      "name": "Sentry-bot",
+      "description": "An automatic guard that puts up a fight and, worse still, calls for backup."
+    },
+    "spiderbot": {
+      "name": "Laser Spiderbot",
+      "description": ""
+    },
+    "test-dummy": {
+      "name": "Gadgetron Test Bot",
+      "description": "Gadgetron's test dummy has learned to return the favor."
+    },
+    "elite-commando": {
+      "name": "Blarg Elite Commando",
+      "description": "The Blarg Drek sends in when the regular Blarg have already failed."
+    },
+    "armed-transport": {
+      "name": "Blarg Armed Transport",
+      "description": "An armored Blarg platform that delivers heavy infantry right where it hurts most."
+    },
+    "fleet-turret": {
+      "name": "Fleet Defense Turret",
+      "description": ""
+    },
+    "dark-gadgebot": {
+      "name": "Dark Gadge-Bot",
+      "description": "The armed shadow of Clank's little helpers. Same size, much worse intentions."
+    },
+    "rocket-tank": {
+      "name": "Rocket Tank",
+      "description": "A rocket tank rolled out when Drek no longer feels the need to be discreet."
+    },
+    "alien-queen": {
+      "name": "Alien Queen",
+      "description": "The queen of the station's experiments. Big, territorial and surrounded by her brood."
+    },
+    "snagglebeast": {
+      "name": "Blargian Snagglebeast",
+      "description": "The ultimate test in Qwark's hero course, complete with teeth and an arena of its own."
+    },
+    "planetbuster": {
+      "name": "PlanetBuster Maximus",
+      "description": "A planetary weapon big enough to require dedicated artillery."
+    },
+    "qwark-starfighter": {
+      "name": "Captain Qwark",
+      "description": "When the captain decides that fighting from far away is the most heroic form of courage."
+    },
+    "ultramech": {
+      "name": "Ultra-Mech Unlimited",
+      "description": "An industrial colossus designed to fight something the size of Giant Clank."
+    },
+    "chairman-drek": {
+      "name": "Chairman Drek",
+      "description": "Drek's corporate power, finally turned into armor, cannons and bad intentions."
+    }
+  }
+}

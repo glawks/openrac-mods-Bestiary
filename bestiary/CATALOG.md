@@ -1,6 +1,6 @@
 # Fonti del Bestiario
 
-Il catalogo usa il censimento di 56 voci del rapporto di ricerca fornito con il progetto. I nomi italiani sono etichette redazionali. I nomi propri e i riferimenti alle missioni seguono il gioco dove riscontrabili. Le schede contengono descrizioni e consigli originali. [Catalogo del gioco del 2002](https://ratchetandclank.fandom.com/wiki/Category:Enemies_in_Ratchet_%26_Clank_(2002_game))
+Il catalogo usa il censimento di 56 voci del rapporto di ricerca fornito con il progetto. I nomi italiani sono etichette redazionali. I nomi propri e i riferimenti alle missioni seguono il gioco dove riscontrabili. I testi delle schede provengono dalle colonne «Testo UI» del rapporto allegato. [Catalogo del gioco del 2002](https://ratchetandclank.fandom.com/wiki/Category:Enemies_in_Ratchet_%26_Clank_(2002_game))
 
 Gli identificatori delle classi provengono dall'SDK, dalle tabelle dei piazzamenti e dai manifest estratti localmente. Il controllo ha coperto i livelli 0–18 di PAL v2.00 e NTSC-U. Un file di modello può essere presente anche se l'attore è generato durante una missione o riutilizzato da una versione dello stesso incontro. Per stabilire il ruolo si consulta anche la funzione di aggiornamento. [Catalogo delle classi RAC1](https://github.com/OpenRAC/OpenRAC/blob/sdk-v1.42.2/sdk/catalogue/rac1/classes.json) · [Lettura dei piazzamenti](https://github.com/OpenRAC/OpenRAC/blob/sdk-v1.42.2/extractor/mobys.py)
 
@@ -73,3 +73,76 @@ Il rapporto annuncia 56 voci. L'elenco nominale nel testo ne enumera 55, tutte r
 - Il robot da cantiere di Aridia spara agli intrusi. Il Darter di Orxon ha una logica di picchiata distinta dai rettili volanti di sfondo. Il Test Dummy usa lo stesso identificatore per i tre comportamenti. [Robot da cantiere](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l02_aridia/sand_shark.c#L1392) · [Darter](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l10_orxon/platforms_doors_and_bombthrower.c#L2760) · [Test Dummy](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l16_kalebo3/test_dummies_and_conveyors.c#L1036)
 - Nella scheda delle mine contano solo le varianti con inseguimento. Tra le difese mobili del catalogo, il Ragno laser rappresenta il crawler nelle sezioni di raffreddamento. Binari, barriere, treni, mine fisse, bersagli di abilità non aggressivi e veicoli inerti restano elementi dell'ambiente.
 - Le schede raggruppano le parti, gli attori e le fasi di ogni scontro. Per Qwark e Drek si usa il modello del pilota (447 e 1249), con lo scafo centrale e il mech come alternative. Per il PlanetBuster e il cacciatorpediniere si usa il modello dello scafo centrale, mentre le parti mobili sono montate dal gioco. [Caccia di Qwark](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l13_gemlik/qwark_starfighter_and_forcefield.c#L585) · [PlanetBuster](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l12_hoven/reservoir_turret_planetbuster.c#L2069) · [Scontro con Drek](https://github.com/OpenRAC/rac1-decomp/blob/f911d6e4b9711071f0daaad95b4a04c2c8aa3c61/src/overlays/l18_veldin2/drek_boss_fight.c)
+
+## Provenienza dei testi in gioco
+
+La colonna italiana riproduce i testi UI di `deep-research-report.md` parola per parola.
+Per PlanetBuster Maximus e Ultra-Mech Unlimited è stata scelta la riga della tabella dei boss.
+Le 59 schede corrispondenti hanno una traduzione inglese fedele allo stesso testo.
+Per le quattro schede senza testo UI nel rapporto il riquadro resta vuoto.
+
+| ID | Voce del rapporto | Riga del testo UI |
+|---|---|---|
+| `horned-toad` | Horned toad | 85 |
+| `electroid` | Electroid | 81 |
+| `birdbot` | Birdbot | 59 |
+| `peckbot` | Peckbot | 89 |
+| `amoeboid` | Amoeboid | 55 |
+| `sand-shark` | Sandshark | 97 |
+| `sand-shark-nest` | Sandshark nest | 98 |
+| `constructorbot` | Constructo bot | 78 |
+| `robot-dog` | Robomutt | 94 |
+| `blarg-generator` | Blarg generator | 65 |
+| `mine-layer` | Mine layer | 87 |
+| `blarg-commander` | Blarg commander | 62 |
+| `blarg-gunship` | Blarg heli-commander | 68 |
+| `sawbot` | Sawbot | 99 |
+| `woodcut-bot` | Axebot | 57 |
+| `big-axebot` | Big axebot | 58 |
+| `blarg-trooper` | Blarg trooper | 73 |
+| `extermibot` | Extermibot | 82 |
+| `extermitank` | Extermitank | 83 |
+| `sharkigator` | Sharkigator | 104 |
+| `alien-snapper` | Alien snapper | 53 |
+| `alien-swarmer` | Alien swarmer | 54 |
+| `space-commando` | Blarg space commando | 71 |
+| `bombomatic` | Bomb-o-matic | 75 |
+| `homing-mine` | Homing mine | 84 |
+| `machine-turret` | Machinegun turret | 86 |
+| `scoutbot` | Scoutbot | 100 |
+| `bomb-thrower` | Blarg bombthrower | 61 |
+| `paratrooper` | Blarg paratrooper | 69 |
+| `bomber-tank` | Cannonball tank | 76 |
+| `blarg-destroyer` | Blarg destroyer | 63 |
+| `bolt-thief` | Bolt thief | 74 |
+| `seeker` | Seeker | 102 |
+| `chomper` | Chomper | 77 |
+| `bomb-plant` | — | — |
+| `screamer` | Screamer | 101 |
+| `darter` | Darter | 80 |
+| `toxic-crab` | Toxic crab | 106 |
+| `blarg-saucer` | Blarg saucer | 70 |
+| `psytcopus` | Psy-tcopus | 92 |
+| `puffoid` | Puffoid | 93 |
+| `pollution-tanker` | — | — |
+| `anklebiter` | Anklebiter | 56 |
+| `robosquawker` | Robosquawker | 95 |
+| `gemlik-turret` | Blarg gunner | 66 |
+| `blarg-space-fighter` | Blarg space fighter | 72 |
+| `heavy-interceptor` | Blarg heavy interceptor | 67 |
+| `plasmabot` | Plasmabot | 91 |
+| `minibomber` | Minibomber | 88 |
+| `sentrybot` | Sentry-bot | 103 |
+| `spiderbot` | — | — |
+| `test-dummy` | Test dummy | 105 |
+| `elite-commando` | Blarg elite commando | 64 |
+| `armed-transport` | Blarg armored transport | 60 |
+| `fleet-turret` | — | — |
+| `dark-gadgebot` | Dark Gadge-Bot | 79 |
+| `rocket-tank` | Rocket tank | 96 |
+| `alien-queen` | Alien Queen | 119 |
+| `snagglebeast` | Blargian Snagglebeast | 120 |
+| `planetbuster` | PlanetBuster Maximus | 122 |
+| `qwark-starfighter` | Qwark's starfighter | 121 |
+| `ultramech` | Ultra-Mech Unlimited | 123 |
+| `chairman-drek` | Ultra Supreme Executive Chairman Drek-Mech | 124 |

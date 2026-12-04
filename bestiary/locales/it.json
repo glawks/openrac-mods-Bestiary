@@ -1,0 +1,259 @@
+{
+  "ui": {
+    "title": "Bestiario"
+  },
+  "entries": {
+    "horned-toad": {
+      "name": "Rospo cornuto",
+      "description": "Fauna di Veldin poco sofisticata ma molto determinata a mordere il meccanico locale."
+    },
+    "electroid": {
+      "name": "Elettroide",
+      "description": "Piccolo robot elettrico mandato a recuperare Clank. Il protocollo di arresto include parecchi volt."
+    },
+    "birdbot": {
+      "name": "Uccellobot",
+      "description": "Un piccolo automa volante di Novalis. Non confonderlo con il Peckbot: il motore di gioco non lo fa."
+    },
+    "peckbot": {
+      "name": "Beccabot",
+      "description": "Un uccello meccanico che ha trasformato il becco in utensile offensivo."
+    },
+    "amoeboid": {
+      "name": "Ameboide",
+      "description": "Una massa vivente che trasforma ogni eliminazione in un problema più piccolo… due volte."
+    },
+    "sand-shark": {
+      "name": "Squalo delle sabbie",
+      "description": "Predatore sotterraneo di Aridia che emerge dalla sabbia già arrabbiato."
+    },
+    "sand-shark-nest": {
+      "name": "Nido di squali delle sabbie",
+      "description": "Distruggere gli squali senza distruggere il nido significa soltanto rimandare il problema."
+    },
+    "constructorbot": {
+      "name": "Robot costruttore",
+      "description": "Un automa da cantiere che ha apparentemente interpretato Ratchet come materiale da demolizione."
+    },
+    "robot-dog": {
+      "name": "Robocane",
+      "description": "Cane robotico essenziale: individua l'intruso, raggiunge l'intruso, morde l'intruso."
+    },
+    "blarg-generator": {
+      "name": "Generatore Blarg",
+      "description": "Non combatte soltanto: produce nuovi problemi finché qualcuno non spegne la fabbrica."
+    },
+    "mine-layer": {
+      "name": "Robot posamine",
+      "description": "Non affronta Ratchet direttamente: preferisce lasciare il terreno a discutere con lui."
+    },
+    "blarg-commander": {
+      "name": "Comandante Blarg",
+      "description": "Un soldato Blarg meglio armato della truppa comune e abbastanza sveglio da mantenere le distanze."
+    },
+    "blarg-gunship": {
+      "name": "Elicottero Blarg",
+      "description": "Comandante volante che combina mobilità e raffiche continue."
+    },
+    "sawbot": {
+      "name": "Robot sega",
+      "description": "Una sega industriale con gambe, autonomia e nessuna formazione sulla sicurezza."
+    },
+    "woodcut-bot": {
+      "name": "Robot boscaiolo",
+      "description": "Macchinario da lavoro riconvertito in un'opinione molto tagliente sul concetto di intruso."
+    },
+    "big-axebot": {
+      "name": "Robot ascia pesante",
+      "description": "La filosofia dell'Axebot, applicata con più metallo e un'ascia decisamente meno rassicurante."
+    },
+    "blarg-trooper": {
+      "name": "Soldato Blarg",
+      "description": "La fanteria standard dell'operazione di Drek: economica, armata e sorprendentemente numerosa."
+    },
+    "extermibot": {
+      "name": "Sterminabot",
+      "description": "Macchina di disinfestazione che non distingue molto bene tra parassiti e Lombax."
+    },
+    "extermitank": {
+      "name": "Carro sterminatore",
+      "description": "Quando un Extermibot non è sufficiente, Blackwater City evidentemente aggiunge cingoli."
+    },
+    "sharkigator": {
+      "name": "Squalocodrillo",
+      "description": "In acqua è il padrone della catena alimentare. Ratchet farebbe meglio a ricordarselo."
+    },
+    "alien-snapper": {
+      "name": "Morsicatore alieno",
+      "description": "Un predatore massiccio allevato nelle strutture Blarg. Si avvicina senza troppi complimenti e lascia parlare i denti."
+    },
+    "alien-swarmer": {
+      "name": "Sciamante alieno",
+      "description": "Piccolo esperimento Blarg che compensa la scarsa stazza attaccando in branco."
+    },
+    "space-commando": {
+      "name": "Commando spaziale Blarg",
+      "description": "Commando attrezzato per le installazioni spaziali e per tenere Ratchet lontano."
+    },
+    "bombomatic": {
+      "name": "Bomb-O-Matic",
+      "description": "Una macchina progettata attorno a un principio semplice: se c'è spazio libero, metterci un'esplosione."
+    },
+    "homing-mine": {
+      "name": "Mina a ricerca",
+      "description": "Una mina che ha eliminato il principale difetto delle mine: aspettare che qualcuno ci cammini sopra."
+    },
+    "machine-turret": {
+      "name": "Torretta mitragliatrice",
+      "description": "Una postazione automatica con più munizioni che pazienza."
+    },
+    "scoutbot": {
+      "name": "Robot esploratore",
+      "description": "Ricognitore leggero: fragile, rapido e molto più aggressivo del suo nome."
+    },
+    "bomb-thrower": {
+      "name": "Bombarolo Blarg",
+      "description": "Granatiere prudente: preferisce che siano le bombe, e non lui, a incontrare Ratchet."
+    },
+    "paratrooper": {
+      "name": "Paracadutista Blarg",
+      "description": "Fanteria Blarg che preferisce arrivare dall'alto e bombardare prima di presentarsi."
+    },
+    "bomber-tank": {
+      "name": "Carro a cannonate",
+      "description": "Carro Blarg che risponde alle discussioni con palle di cannone."
+    },
+    "blarg-destroyer": {
+      "name": "Cacciatorpediniere Blarg",
+      "description": "Una nave d'attacco pesante, costruita per trasformare una fortezza in un problema urbanistico."
+    },
+    "bolt-thief": {
+      "name": "Ladro di bulloni",
+      "description": "Non vuole ucciderti quanto alleggerirti il portafoglio. Per Ratchet è quasi peggio."
+    },
+    "seeker": {
+      "name": "Cercatore",
+      "description": "Un piccolo inseguitore che considera il contatto diretto una forma perfettamente valida di esplosione."
+    },
+    "chomper": {
+      "name": "Azzannatore",
+      "description": "Un robot da morso: poche funzioni, tutte concentrate sulla mandibola."
+    },
+    "bomb-plant": {
+      "name": "Pianta lanciabombe",
+      "description": ""
+    },
+    "screamer": {
+      "name": "Strillatore",
+      "description": "Il pericolo non è soltanto il suo urlo, ma ciò che quell'urlo riesce a svegliare."
+    },
+    "darter": {
+      "name": "Volatile in picchiata",
+      "description": "Predatore volante che converte l'altitudine in velocità e la velocità in dolore."
+    },
+    "toxic-crab": {
+      "name": "Granchio tossico",
+      "description": "Uno dei prodotti meno invitanti dell'ecosistema tossico di Orxon."
+    },
+    "blarg-saucer": {
+      "name": "Disco volante Blarg",
+      "description": "Disco volante Blarg usato dove una normale pattuglia terrestre non sarebbe abbastanza fastidiosa."
+    },
+    "psytcopus": {
+      "name": "Polpo di Pokitaru",
+      "description": "Creatura tentacolata delle acque di Pokitaru con una pessima idea di accoglienza turistica."
+    },
+    "puffoid": {
+      "name": "Pesce palla",
+      "description": "Una sfera spinosa semovente che dimostra quanto il resort abbia bisogno di un biologo."
+    },
+    "pollution-tanker": {
+      "name": "Cisterna inquinante",
+      "description": ""
+    },
+    "anklebiter": {
+      "name": "Mordicaviglie",
+      "description": "Basso, rapido e perfettamente all'altezza delle caviglie di Ratchet."
+    },
+    "robosquawker": {
+      "name": "Volatile mascherato",
+      "description": "Un volatile meccanico della sicurezza Blarg, piccolo abbastanza da essere sottovalutato."
+    },
+    "gemlik-turret": {
+      "name": "Mitragliere Blarg",
+      "description": "Specialista del fuoco sostenuto, piazzato là dove la base ha bisogno di molti proiettili e poche domande."
+    },
+    "blarg-space-fighter": {
+      "name": "Caccia spaziale Blarg",
+      "description": "Caccia leggero della difesa orbitale Blarg."
+    },
+    "heavy-interceptor": {
+      "name": "Intercettore pesante Blarg",
+      "description": "Interceptor Blarg di categoria pesante, pensato per controllare lo spazio sopra la città."
+    },
+    "plasmabot": {
+      "name": "Plasmabot",
+      "description": "Automa elettrico che rende la distanza di sicurezza una questione di buon isolamento."
+    },
+    "minibomber": {
+      "name": "Minibombardiere",
+      "description": "Bombardiere compatto: meno telaio, stessa filosofia esplosiva."
+    },
+    "sentrybot": {
+      "name": "Robot sentinella",
+      "description": "Guardia automatica che combatte e, peggio ancora, chiama rinforzi."
+    },
+    "spiderbot": {
+      "name": "Ragno laser",
+      "description": ""
+    },
+    "test-dummy": {
+      "name": "Robot da collaudo Gadgetron",
+      "description": "Il banco prova Gadgetron ha imparato a restituire il favore."
+    },
+    "elite-commando": {
+      "name": "Commando d'élite Blarg",
+      "description": "Il Blarg che Drek manda quando i Blarg normali hanno già fallito."
+    },
+    "armed-transport": {
+      "name": "Trasporto armato Blarg",
+      "description": "Una piattaforma corazzata Blarg che porta la fanteria pesante direttamente dove fa più male."
+    },
+    "fleet-turret": {
+      "name": "Torretta della flotta",
+      "description": ""
+    },
+    "dark-gadgebot": {
+      "name": "Gadget-bot oscuro",
+      "description": "L'ombra armata dei piccoli aiutanti di Clank: stesso formato, intenzioni molto peggiori."
+    },
+    "rocket-tank": {
+      "name": "Carro lanciarazzi",
+      "description": "Carro lanciarazzi schierato quando Drek non sente più il bisogno di essere discreto."
+    },
+    "alien-queen": {
+      "name": "Regina aliena",
+      "description": "La regina degli esperimenti della stazione: grossa, territoriale e circondata da prole."
+    },
+    "snagglebeast": {
+      "name": "Bestiadentuta Blargiana",
+      "description": "La prova definitiva del ‘corso da eroe’ di Qwark, con denti e un'arena tutta sua."
+    },
+    "planetbuster": {
+      "name": "PlanetBuster Maximus",
+      "description": "Un'arma planetaria abbastanza grande da richiedere artiglieria dedicata."
+    },
+    "qwark-starfighter": {
+      "name": "Capitano Qwark",
+      "description": "Quando il capitano decide che combattere da lontano è la forma più eroica di coraggio."
+    },
+    "ultramech": {
+      "name": "Ultra-Mech Unlimited",
+      "description": "Un colosso industriale progettato per combattere qualcosa della taglia di Giant Clank."
+    },
+    "chairman-drek": {
+      "name": "Presidente Drek",
+      "description": "Il potere aziendale di Drek, finalmente trasformato in armatura, cannoni e cattive intenzioni."
+    }
+  }
+}
