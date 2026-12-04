@@ -266,7 +266,7 @@ void localized_files() {
         "name":"Crapaud cornu","description":"Crapaud observé sur Veldin.\nNouvelle ligne."
     }}})");
     write_text(override_fr, R"({"ui":{"title":"Carnet des créatures"},"entries":{"horned-toad":{
-        "name":"Crapaud de Veldin"
+        "name":"Crapaud de Veldin","description":null
     }}})");
     require(bestiary::choose_language("../fr", "it") == "it" &&
                 bestiary::choose_language("auto", "it") == "it" &&

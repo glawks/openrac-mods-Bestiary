@@ -9,14 +9,15 @@ Skill Points: RetroAchievements brings the achievement set into the native
 Skill Points menu. Cinematic Journeys prevents accidental cutscene skipping. Clank Unleashed adds
 optional independent Clank control and an electrical distance reserve on PAL.
 
-## Bestiary 0.2.0 preview
+## Bestiary 0.2.1 preview
 
 The native pause menu adds a single illustrated list of 63 enemies and bosses.
-The Italian and English descriptions can be edited in JSON.
+The Italian and English descriptions can be edited in JSON. Blank translation
+templates are included for French, German, and Spanish.
 This Windows x64 preview uses an experimental OpenRAC build with API 1.43.
 Testing covered focused menu scenarios on PAL v2.00 and NTSC-U. Bug and crash
 reports are welcome. [Bestiary README](bestiary/README.md) ·
-[Download the preview](https://github.com/noire342/openrac-mods/releases/tag/bestiary-v0.2.0).
+[Download the preview](https://github.com/noire342/openrac-mods/releases/tag/bestiary-v0.2.1).
 
 ## Space Voyages 0.9.0 preview — official SDK 1.42
 

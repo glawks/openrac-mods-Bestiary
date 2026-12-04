@@ -28,15 +28,27 @@ v2.00 (`SCES_509.16`) or `Start-NTSC.cmd` for NTSC-U (`SCUS_971.99`). The disc
 and level data must already be prepared by the OpenRAC launcher. The preview
 opens on Kerwan and keeps test saves in the extracted folder. The standalone
 mod ZIP requires the experimental OpenRAC build with the pause menu API 1.43
-included in the full preview. [Download the preview](https://github.com/noire342/openrac-mods/releases/tag/bestiary-v0.2.0).
+included in the full preview. [Download the preview](https://github.com/noire342/openrac-mods/releases/tag/bestiary-v0.2.1).
 
 ## Edit translations
 
-The preview includes `plugins/bestiary/locales/en.json` and `it.json`. To keep
-edits across updates, copy the file to `mod-data/bestiary/locales` in the game's
-data folder and edit that copy. To add a language, create a UTF-8 file such as
-`fr.json` and select `fr` in the mod's **Language** setting. The default `auto`
-uses the game's language. Close and reopen Bestiary to load your edits.
+The preview includes these UTF-8 files in `plugins/bestiary/locales/`.
+
+| Game language | File | Contents |
+|---|---|---|
+| English | `en.json` | English text |
+| Italian | `it.json` | Italian text |
+| French | `fr.json` | Blank template |
+| German | `de.json` | Blank template |
+| Spanish | `es.json` | Blank template |
+| Japanese | `ja.json` | Blank template for future NTSC-J support |
+
+The `auto` setting follows the game language on PAL v2.00 and NTSC-U, the two
+editions supported by this preview. The Japanese edition requires separate
+runtime support. To keep edits across updates, copy the locale file to
+`mod-data/bestiary/locales` in the game's data folder and edit that copy. You can
+also enter a locale code like `fr` in the mod's **Language** setting. Close and
+reopen Bestiary to load your edits.
 
 ```json
 {
@@ -50,10 +62,10 @@ uses the game's language. Close and reopen Bestiary to load your edits.
 }
 ```
 
-Keep IDs such as `horned-toad` as written. You can translate individual fields.
-Missing or invalid values use the packaged locale and then English. An empty
-`description` leaves the panel blank. Use short names and descriptions that fit
-in the native panel.
+Keep IDs such as `horned-toad` as written. Replace each `null` with a translated
+string when it's ready. Missing, invalid, or `null` values use the packaged
+locale and then English. An empty `description` (`""`) leaves the panel blank.
+Use short names and descriptions that fit in the native panel.
 
 ## Build from source
 

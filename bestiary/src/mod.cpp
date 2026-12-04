@@ -236,7 +236,7 @@ std::unique_ptr<Bestiary> bestiary;
 } // namespace bestiary
 
 extern "C" {
-OPENRAC_MOD_DEFINE("bestiary", "0.2.0")
+OPENRAC_MOD_DEFINE("bestiary", "0.2.1")
 }
 
 extern "C" OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod) {

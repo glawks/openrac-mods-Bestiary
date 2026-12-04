@@ -2,7 +2,7 @@
   "format": 2,
   "id": "bestiary",
   "name": "Bestiary / Bestiario",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "noire342",
   "license": "GPL-3.0-or-later",
   "api": "1.43",
@@ -19,7 +19,7 @@
     {
       "key": "language",
       "name": "Language / Lingua",
-      "description": "Use the game's language (auto) or enter a locale code, such as en, it or fr.",
+      "description": "Use the game's language (auto) or enter a locale code (en, it, fr, de, es).",
       "type": "string",
       "default": "auto"
     }
